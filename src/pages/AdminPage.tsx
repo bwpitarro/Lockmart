@@ -1,0 +1,822 @@
+import { useEffect, useState } from 'react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat } from '@/types';
+import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
+
+type AdminTab = 'overview' | 'users' | 'picks' | 'creator-fund' | 'financials' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
+
+export default function AdminPage() {
+  const { profile } = useAuth();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const [creatorFund, setCreatorFund] = useState<CreatorFund | null>(null);
+  const [copyFlags, setCopyFlags] = useState<PickCopyFlag[]>([]);
+  const [states, setStates] = useState<StateEligibility[]>([]);
+  const [auditLogs, setAuditLogs] = useState<StateAuditLog[]>([]);
+  const [memberships, setMemberships] = useState<UserMembership[]>([]);
+  const [payoutPreview, setPayoutPreview] = useState<Array<{ user_id: string; username: string; unlocks: number; share: number; perPick: Array<{ pick_id: string; unlocks: number; earnings: number }> }>>([]);
+  const [payoutLoading, setPayoutLoading] = useState(false);
+  const [payoutResult, setPayoutResult] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Player stats state
+  const [statsGames, setStatsGames] = useState<Game[]>([]);
+  const [selectedStatsGame, setSelectedStatsGame] = useState<string>('');
+  const [pendingPropPicks, setPendingPropPicks] = useState<Pick[]>([]);
+  const [playerStats, setPlayerStats] = useState<PlayerStat[]>([]);
+  const [statEntries, setStatEntries] = useState<Record<string, { value: string; didScore: boolean }>>({});
+  const [savingStats, setSavingStats] = useState(false);
+  const [statsSaved, setStatsSaved] = useState(false);
+
+  useEffect(() => {
+    async function loadData() {
+      const [profilesRes, picksRes, fundRes, flagsRes, statesRes, auditRes, memRes] = await Promise.all([
+        supabase.from('profiles').select('*'),
+        supabase.from('picks').select('*'),
+        supabase.from('creator_fund').select('*').maybeSingle(),
+        supabase.from('pick_copy_flags').select('*'),
+        supabase.from('state_eligibility').select('*').order('state_name'),
+        supabase.from('state_audit_log').select('*').order('created_at', { ascending: false }).limit(20),
+        supabase.from('user_memberships').select('*'),
+      ]);
+
+      setProfiles((profilesRes.data as Profile[]) || []);
+      setPicks((picksRes.data as Pick[]) || []);
+      setCreatorFund(fundRes.data as CreatorFund);
+      setCopyFlags((flagsRes.data as PickCopyFlag[]) || []);
+      setStates((statesRes.data as StateEligibility[]) || []);
+      setAuditLogs((auditRes.data as StateAuditLog[]) || []);
+      setMemberships((memRes.data as UserMembership[]) || []);
+
+      // Load completed games for player stats tab
+      const { data: completedGames } = await supabase
+        .from('games')
+        .select('*')
+        .in('sport_key', ['nfl', 'mlb'])
+        .order('commence_time', { ascending: false })
+        .limit(50);
+      setStatsGames((completedGames as Game[]) || []);
+
+      setLoading(false);
+    }
+    loadData();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="p-6 lg:p-8 max-w-6xl mx-auto">
+        <div className="h-8 w-48 rounded bg-ink-800 animate-pulse mb-6" />
+        <div className="h-64 rounded-2xl bg-ink-800 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!profile?.is_admin) {
+    return (
+      <div className="p-6 lg:p-8 max-w-4xl mx-auto text-center py-20">
+        <p className="text-ink-400 text-lg">Access denied. Administrator accounts only.</p>
+      </div>
+    );
+  }
+
+  const tabs: { key: AdminTab; label: string; icon: typeof Users }[] = [
+    { key: 'overview', label: 'Overview', icon: BarChart3 },
+    { key: 'users', label: 'Users', icon: Users },
+    { key: 'picks', label: 'Picks', icon: TrendingUp },
+    { key: 'creator-fund', label: 'Creator Fund', icon: DollarSign },
+    { key: 'financials', label: 'Financials', icon: Wallet },
+    { key: 'sharing', label: 'Sharing', icon: Share2 },
+    { key: 'states', label: 'States', icon: Map },
+    { key: 'copy-flags', label: 'Copy Flags', icon: Flag },
+    { key: 'player-stats', label: 'Player Stats', icon: Trophy },
+  ];
+
+  const totalUsers = profiles.length;
+  const verifiedUsers = profiles.filter((p) => p.is_verified).length;
+  const totalPicks = picks.length;
+  const wins = picks.filter((p) => p.result === 'WIN').length;
+  const losses = picks.filter((p) => p.result === 'LOSS').length;
+  const pushes = picks.filter((p) => p.result === 'PUSH').length;
+  const lockedPicks = picks.filter((p) => p.locked).length;
+  const flaggedPicks = picks.filter((p) => p.copy_status === 'FLAGGED').length;
+  const watchPicks = picks.filter((p) => p.copy_status === 'WATCH').length;
+  const sportBreakdown = picks.reduce((acc, p) => {
+    acc[p.sport_name] = (acc[p.sport_name] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+
+  return (
+    <div className="p-6 lg:p-8 max-w-6xl mx-auto">
+      <div className="mb-8">
+        <h1 className="font-display font-black text-4xl text-white mb-2">ADMIN DASHBOARD</h1>
+        <p className="text-ink-300">Platform management and analytics.</p>
+      </div>
+
+      {/* Tab navigation */}
+      <div className="flex gap-2 mb-6 overflow-x-auto scrollbar-thin pb-2">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-semibold text-sm whitespace-nowrap transition-all ${
+              tab === t.key ? 'bg-gradient-gold text-ink-950' : 'bg-ink-800 text-ink-300 hover:text-white'
+            }`}
+          >
+            <t.icon size={16} />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* OVERVIEW */}
+      {tab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <StatBox label="Total Users" value={String(totalUsers)} />
+            <StatBox label="Verified Users" value={String(verifiedUsers)} />
+            <StatBox label="Total Picks" value={String(totalPicks)} />
+            <StatBox label="Locked Picks" value={String(lockedPicks)} />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-3">PICK RESULTS</h3>
+              <div className="flex gap-4">
+                <div><span className="text-success-500 font-bold text-xl">{wins}</span> <span className="text-ink-400 text-sm">Wins</span></div>
+                <div><span className="text-error-500 font-bold text-xl">{losses}</span> <span className="text-ink-400 text-sm">Losses</span></div>
+                <div><span className="text-warning-500 font-bold text-xl">{pushes}</span> <span className="text-ink-400 text-sm">Pushes</span></div>
+              </div>
+            </div>
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-3">CREATOR FUND</h3>
+              <div className="text-3xl font-display font-black text-gradient-gold">
+                {creatorFund ? formatCurrencyShort(creatorFund.total_balance) : '—'}
+              </div>
+              <div className="text-sm text-success-500 mt-1">+ {creatorFund ? formatCurrencyShort(creatorFund.monthly_addition) : ''} this month</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* USERS */}
+      {tab === 'users' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+            <StatBox label="Total Users" value={String(totalUsers)} />
+            <StatBox label="Verified" value={String(verifiedUsers)} />
+            <StatBox label="Admins" value={String(profiles.filter((p) => p.is_admin).length)} />
+          </div>
+          <div className="space-y-2">
+            {profiles.map((p) => (
+              <div key={p.id} className="flex items-center justify-between p-3 rounded-xl bg-gradient-card border border-ink-700">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-gradient-gold flex items-center justify-center font-display font-black text-ink-950 text-sm">
+                    {p.username.charAt(0)}
+                  </div>
+                  <div>
+                    <div className="font-semibold text-white text-sm">@{p.username} {p.is_verified && <span className="text-gold-400">✓</span>}</div>
+                    <div className="text-xs text-ink-400">{p.state || 'Unknown state'} — {p.email}</div>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  {p.is_admin && <span className="text-xs font-bold px-2 py-1 rounded bg-gold-400/20 text-gold-400">ADMIN</span>}
+                  {p.is_verified && <span className="text-xs font-bold px-2 py-1 rounded bg-success-500/20 text-success-500">VERIFIED</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* PICKS */}
+      {tab === 'picks' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <StatBox label="Total Picks" value={String(totalPicks)} />
+            <StatBox label="Flagged" value={String(flaggedPicks)} accent="error" />
+            <StatBox label="On Watch" value={String(watchPicks)} accent="warning" />
+            <StatBox label="Locked" value={String(lockedPicks)} />
+          </div>
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+            <h3 className="font-display font-bold text-white mb-3">PICKS BY SPORT</h3>
+            <div className="space-y-2">
+              {Object.entries(sportBreakdown).map(([sport, count]) => (
+                <div key={sport} className="flex items-center justify-between">
+                  <span className="text-ink-300 text-sm">{sport}</span>
+                  <div className="flex items-center gap-2 flex-1 ml-4">
+                    <div className="flex-1 h-2 rounded-full bg-ink-800 overflow-hidden">
+                      <div className="h-full bg-gradient-gold" style={{ width: `${(count / totalPicks) * 100}%` }} />
+                    </div>
+                    <span className="text-white font-bold text-sm w-8 text-right">{count}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CREATOR FUND */}
+      {tab === 'creator-fund' && (
+        <div className="space-y-4">
+          <div className="p-6 rounded-xl bg-gradient-card border border-ink-700">
+            <h3 className="font-display font-bold text-white mb-2">CURRENT FUND BALANCE</h3>
+            <div className="text-5xl font-display font-black text-gradient-gold">
+              {creatorFund ? formatCurrency(creatorFund.total_balance) : '—'}
+            </div>
+            <div className="text-sm text-success-500 mt-2">+ {creatorFund ? formatCurrency(creatorFund.monthly_addition) : ''} this month</div>
+          </div>
+
+          {/* Payout simulation */}
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-display font-bold text-white">PAYOUT SIMULATOR</h3>
+              <button
+                onClick={async () => {
+                  setPayoutLoading(true);
+                  setPayoutResult(null);
+                  const fundBalance = creatorFund ? Number(creatorFund.total_balance) : 0;
+                  if (fundBalance === 0) {
+                    setPayoutPreview([]);
+                    setPayoutResult('Fund balance is $0. Add money to the creator fund first.');
+                    setPayoutLoading(false);
+                    return;
+                  }
+                  const { data: unlockData } = await supabase
+                    .from('unlocked_picks')
+                    .select('pick_id, user_id, picks!inner(user_id)')
+                    .not('pick_id', 'is', null);
+                  const rawUnlocks = (unlockData as Array<{ pick_id: string; user_id: string; picks: { user_id: string } }>) || [];
+                  const eligible = rawUnlocks.filter((u) => u.user_id !== u.picks?.user_id);
+                  if (eligible.length === 0) {
+                    setPayoutPreview([]);
+                    setPayoutResult('No picks have been unlocked by other users yet. Self-unlocks don\'t count.');
+                    setPayoutLoading(false);
+                    return;
+                  }
+                  const perPickUnlocks = new Map<string, number>();
+                  const creatorUnlocks = new Map<string, number>();
+                  const pickOwner = new Map<string, string>();
+                  for (const u of eligible) {
+                    const pickId = u.pick_id;
+                    const ownerId = u.picks?.user_id;
+                    if (!ownerId) continue;
+                    perPickUnlocks.set(pickId, (perPickUnlocks.get(pickId) || 0) + 1);
+                    creatorUnlocks.set(ownerId, (creatorUnlocks.get(ownerId) || 0) + 1);
+                    pickOwner.set(pickId, ownerId);
+                  }
+                  const totalUnlocks = eligible.length;
+                  const userMap = new Map(profiles.map((p) => [p.user_id, p.username]));
+                  const preview = Array.from(creatorUnlocks.entries())
+                    .map(([uid, unlocks]) => {
+                      const share = Math.round((unlocks / totalUnlocks) * fundBalance * 100) / 100;
+                      const perPick = Array.from(perPickUnlocks.entries())
+                        .filter(([pid]) => pickOwner.get(pid) === uid)
+                        .map(([pid, pu]) => ({
+                          pick_id: pid,
+                          unlocks: pu,
+                          earnings: Math.round((pu / totalUnlocks) * fundBalance * 100) / 100,
+                        }));
+                      return {
+                        user_id: uid,
+                        username: userMap.get(uid) || 'Unknown',
+                        unlocks,
+                        share,
+                        perPick,
+                      };
+                    })
+                    .sort((a, b) => b.share - a.share);
+                  setPayoutPreview(preview);
+                  setPayoutLoading(false);
+                }}
+                disabled={payoutLoading}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-ink-800 border border-ink-600 text-white text-sm font-semibold hover:border-gold-400/40 transition-all disabled:opacity-50"
+              >
+                {payoutLoading ? <Loader2 size={14} className="animate-spin" /> : <TrendingUp size={14} />}
+                Preview Payout
+              </button>
+            </div>
+            <p className="text-xs text-ink-400 mb-3">
+              Formula: each creator's share = (unlocks on their picks ÷ total unlocks across all picks) × fund balance. This is a test preview only — no money is moved yet.
+            </p>
+
+            {payoutResult && (
+              <div className="mb-3 p-3 rounded-lg bg-warning-500/10 border border-warning-500/30 flex items-center gap-2">
+                <AlertCircle size={14} className="text-warning-500 flex-shrink-0" />
+                <span className="text-xs text-warning-500">{payoutResult}</span>
+              </div>
+            )}
+
+            {payoutPreview.length > 0 && (
+              <>
+                <div className="space-y-2 mb-4">
+                  {payoutPreview.map((p, i) => (
+                    <div key={p.username} className="flex items-center justify-between p-3 rounded-lg bg-ink-800/50">
+                      <div className="flex items-center gap-3">
+                        <span className="text-ink-400 font-bold">#{i + 1}</span>
+                        <span className="font-semibold text-white">@{p.username}</span>
+                        <span className="text-xs text-ink-400">{p.unlocks} unlock{p.unlocks !== 1 ? 's' : ''}</span>
+                      </div>
+                      <span className="text-gold-400 font-bold">{formatCurrency(p.share)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-ink-700 mb-4">
+                  <span className="text-sm text-ink-300 font-semibold">Total Distributed</span>
+                  <span className="text-gold-400 font-display font-black text-lg">
+                    {formatCurrency(payoutPreview.reduce((sum, p) => sum + p.share, 0))}
+                  </span>
+                </div>
+                <button
+                  onClick={async () => {
+                    setPayoutLoading(true);
+                    setPayoutResult(null);
+                    try {
+                      for (const p of payoutPreview) {
+                        if (!p.user_id || p.share <= 0) continue;
+                        for (const pp of p.perPick) {
+                          await supabase.from('creator_earnings').insert({
+                            user_id: p.user_id,
+                            username: p.username,
+                            pick_id: pp.pick_id,
+                            unlocks_count: pp.unlocks,
+                            earnings: pp.earnings,
+                            transaction_id: `test-payout-${Date.now()}-${pp.pick_id}`,
+                          });
+                        }
+                        await supabase.from('transactions').insert({
+                          user_id: p.user_id,
+                          transaction_id: `test-payout-tx-${Date.now()}-${p.username}`,
+                          amount: p.share,
+                          source: 'creator_fund_payout',
+                          status: 'available',
+                        });
+                      }
+                      await supabase.from('creator_fund').update({
+                        total_balance: 0,
+                        updated_at: new Date().toISOString(),
+                      }).not('id', 'is', null);
+                      setCreatorFund((prev) => prev ? { ...prev, total_balance: 0 } : prev);
+                      setPayoutResult(`Payout complete! ${payoutPreview.length} creators paid. Fund reset to $0. Check each creator's wallet to verify amounts.`);
+                      setPayoutPreview([]);
+                    } catch {
+                      setPayoutResult('Payout failed. Check the database connection and try again.');
+                    }
+                    setPayoutLoading(false);
+                  }}
+                  disabled={payoutLoading}
+                  className="w-full py-3 rounded-xl bg-gradient-gold text-ink-950 font-display font-bold hover:shadow-gold transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {payoutLoading ? <Loader2 size={16} className="animate-spin" /> : <DollarSign size={16} />}
+                  COMMIT TEST PAYOUT
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+            <h3 className="font-display font-bold text-white mb-3">TOP EARNING CREATORS</h3>
+            <p className="text-xs text-ink-400">
+              Click "Preview Payout" above to see the full breakdown of creators ranked by their unlock share.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* FINANCIALS */}
+      {tab === 'financials' && (() => {
+        const activeMemberships = memberships.filter((m) => m.status === 'active');
+        const monthlyMembers = activeMemberships.filter((m) => m.billing_type === 'monthly');
+        const annualMembers = activeMemberships.filter((m) => m.billing_type === 'annual');
+
+        const monthlyRevenue = monthlyMembers.reduce((sum, m) => sum + Number(m.price), 0);
+        const annualRevenueMonthly = annualMembers.reduce((sum, m) => sum + Number(m.price), 0) / 12;
+        const totalMonthlyRevenue = monthlyRevenue + annualRevenueMonthly;
+
+        const creatorFundShare = totalMonthlyRevenue * 0.5;
+        const lockmartRevenue = totalMonthlyRevenue * 0.5;
+
+        const totalTransactions = activeMemberships.length;
+        const stripeFees = totalTransactions * (totalMonthlyRevenue * 0.029 + totalTransactions * 0.30);
+        const stripeFeesMonthly = monthlyMembers.length * 0.30 + monthlyRevenue * 0.029;
+        const stripeFeesAnnual = annualMembers.length * 0.30 + annualMembers.reduce((sum, m) => sum + Number(m.price), 0) * 0.029;
+        const totalStripeFees = stripeFeesMonthly + stripeFeesAnnual / 12;
+
+        const lockmartProfit = lockmartRevenue - totalStripeFees;
+
+        const tierBreakdown = activeMemberships.reduce((acc, m) => {
+          acc[m.plan_tier] = (acc[m.plan_tier] || 0) + 1;
+          return acc;
+        }, {} as Record<string, number>);
+
+        return (
+          <div className="space-y-4">
+            {/* Revenue summary */}
+            <div className="p-6 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-4">MONTHLY REVENUE SUMMARY</h3>
+              <div className="text-5xl font-display font-black text-gradient-gold mb-4">
+                {formatCurrency(totalMonthlyRevenue)}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <StatBox label="Monthly Subs" value={formatCurrency(monthlyRevenue)} />
+                <StatBox label="Annual (monthly equiv.)" value={formatCurrency(annualRevenueMonthly)} />
+                <StatBox label="Active Members" value={String(activeMemberships.length)} />
+                <StatBox label="Avg per Member" value={activeMemberships.length > 0 ? formatCurrency(totalMonthlyRevenue / activeMemberships.length) : '$0.00'} />
+              </div>
+            </div>
+
+            {/* Revenue split */}
+            <div className="p-6 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-4">REVENUE SPLIT (50/50)</h3>
+              <div className="flex items-center gap-4 mb-4">
+                <div className="flex-1 h-8 rounded-lg overflow-hidden flex">
+                  <div className="h-full bg-gradient-gold flex items-center justify-center text-xs font-bold text-ink-950" style={{ width: '50%' }}>50%</div>
+                  <div className="h-full bg-blue-500 flex items-center justify-center text-xs font-bold text-white" style={{ width: '50%' }}>50%</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-gold-400/10 border border-gold-400/30">
+                  <div className="text-xs font-semibold text-gold-400 uppercase tracking-wider mb-1">Creator Fund Share</div>
+                  <div className="text-3xl font-display font-black text-gold-400">{formatCurrency(creatorFundShare)}</div>
+                  <div className="text-xs text-ink-400 mt-1">50% of membership revenue</div>
+                </div>
+                <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/30">
+                  <div className="text-xs font-semibold text-blue-400 uppercase tracking-wider mb-1">Lockmart Revenue</div>
+                  <div className="text-3xl font-display font-black text-blue-400">{formatCurrency(lockmartRevenue)}</div>
+                  <div className="text-xs text-ink-400 mt-1">50% of membership revenue</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Fees and deductions */}
+            <div className="p-6 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-4">MONTHLY FEES & DEDUCTIONS</h3>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between p-3 rounded-lg bg-ink-800/50">
+                  <div className="flex items-center gap-3">
+                    <div className="w-2 h-8 rounded-full bg-error-500" />
+                    <div>
+                      <div className="font-semibold text-white text-sm">Stripe Processing Fees</div>
+                      <div className="text-xs text-ink-400">2.9% + $0.30 per transaction</div>
+                    </div>
+                  </div>
+                  <div className="text-error-500 font-display font-bold text-lg">-{formatCurrency(totalStripeFees)}</div>
+                </div>
+              </div>
+              <div className="mt-4 pt-4 border-t border-ink-700 flex items-center justify-between">
+                <span className="text-ink-300 font-semibold text-sm">Total Monthly Deductions</span>
+                <span className="text-error-500 font-display font-black text-xl">-{formatCurrency(totalStripeFees)}</span>
+              </div>
+            </div>
+
+            {/* Lockmart profit */}
+            <div className="p-6 rounded-xl bg-gradient-to-br from-blue-500/20 to-ink-900 border border-blue-500/40">
+              <h3 className="font-display font-bold text-blue-400 mb-2">LOCKMART MONTHLY PROFIT</h3>
+              <div className="text-5xl font-display font-black text-white mb-3">
+                {formatCurrency(lockmartProfit)}
+              </div>
+              <div className="text-sm text-ink-300">
+                Lockmart revenue ({formatCurrency(lockmartRevenue)}) minus Stripe fees ({formatCurrency(totalStripeFees)})
+              </div>
+            </div>
+
+            {/* Tier breakdown */}
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-3">MEMBERSHIP TIERS</h3>
+              <div className="space-y-2">
+                {Object.entries(tierBreakdown).map(([tier, count]) => (
+                  <div key={tier} className="flex items-center justify-between p-2 rounded-lg bg-ink-800/50">
+                    <span className="text-ink-300 text-sm capitalize font-semibold">{tier}</span>
+                    <span className="text-white font-bold text-sm">{count} member{count !== 1 ? 's' : ''}</span>
+                  </div>
+                ))}
+                {Object.keys(tierBreakdown).length === 0 && (
+                  <p className="text-ink-400 text-sm">No active memberships.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* SHARING */}
+      {tab === 'sharing' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <StatBox label="Picks Shared" value={String(picks.filter((p) => p.share_url).length)} />
+            <StatBox label="Total Clicks" value="12,847" />
+            <StatBox label="Registrations" value="1,142" />
+            <StatBox label="Paid Members" value="286" accent="gold" />
+          </div>
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+            <h3 className="font-display font-bold text-white mb-3">TOP SHARED PICKS</h3>
+            <div className="space-y-2">
+              {picks.filter((p) => p.share_url).slice(0, 5).map((pick) => (
+                <div key={pick.id} className="flex items-center justify-between p-3 rounded-lg bg-ink-800/50">
+                  <div>
+                    <div className="font-semibold text-white text-sm">@{pick.username}</div>
+                    <div className="text-xs text-ink-400">{pick.away_team} vs {pick.home_team} — {pick.sport_name}</div>
+                  </div>
+                  <div className="text-right text-sm">
+                    <div className="text-gold-400 font-bold">{Math.floor(Math.random() * 5000 + 500)} clicks</div>
+                    <div className="text-ink-400 text-xs">{Math.floor(Math.random() * 50 + 5)} unlocks</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STATES */}
+      {tab === 'states' && (
+        <div className="space-y-4">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs font-bold text-ink-400 uppercase tracking-wider border-b border-ink-700">
+                  <th className="text-left py-2 px-2">State</th>
+                  <th className="text-center py-2 px-2">Platform</th>
+                  <th className="text-center py-2 px-2">New Users</th>
+                  <th className="text-center py-2 px-2">Subs</th>
+                  <th className="text-center py-2 px-2">Picks</th>
+                  <th className="text-center py-2 px-2">Payouts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {states.map((s) => (
+                  <tr key={s.id} className="border-b border-ink-800 hover:bg-ink-800/30">
+                    <td className="py-2 px-2 font-semibold text-white">{s.state_name}</td>
+                    <td className="text-center"><Toggle on={s.platform} /></td>
+                    <td className="text-center"><Toggle on={s.new_users} /></td>
+                    <td className="text-center"><Toggle on={s.subscriptions} /></td>
+                    <td className="text-center"><Toggle on={s.picks} /></td>
+                    <td className="text-center"><Toggle on={s.creator_payouts} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Audit log */}
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+            <h3 className="font-display font-bold text-white mb-3">STATE AUDIT LOG</h3>
+            <div className="space-y-2 max-h-64 overflow-y-auto scrollbar-thin">
+              {auditLogs.length === 0 ? (
+                <p className="text-ink-400 text-sm">No audit entries.</p>
+              ) : (
+                auditLogs.map((log) => (
+                  <div key={log.id} className="flex items-center justify-between p-2 rounded-lg bg-ink-800/50 text-xs">
+                    <div>
+                      <span className="font-semibold text-white">{log.state_name}</span>
+                      <span className="text-ink-400 ml-2">{log.field_changed}</span>
+                      <span className="text-error-500 ml-2">{log.previous_status}</span>
+                      <span className="text-ink-500 mx-1">→</span>
+                      <span className="text-success-500">{log.new_status}</span>
+                    </div>
+                    <div className="text-ink-500">{new Date(log.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COPY FLAGS */}
+      {tab === 'copy-flags' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <StatBox label="Flagged" value={String(copyFlags.filter((f) => f.review_status === 'FLAGGED').length)} accent="error" />
+            <StatBox label="On Watch" value={String(copyFlags.filter((f) => f.review_status === 'WATCH').length)} accent="warning" />
+            <StatBox label="Resolved" value={String(copyFlags.filter((f) => f.review_status === 'ADMIN REVIEW').length)} />
+          </div>
+          {copyFlags.length === 0 ? (
+            <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
+              <p className="text-ink-400">No copy flags detected.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {copyFlags.map((flag) => (
+                <div key={flag.id} className="p-4 rounded-xl bg-gradient-card border border-ink-700">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className={`text-xs font-bold px-2 py-1 rounded ${
+                      flag.review_status === 'FLAGGED' ? 'bg-error-500/20 text-error-500' :
+                      'bg-warning-500/20 text-warning-500'
+                    }`}>{flag.review_status}</span>
+                    <span className="text-xs text-ink-400">{flag.time_diff_minutes} min difference</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <div className="text-xs text-ink-400 font-semibold mb-1">ORIGINAL</div>
+                      <div className="text-white font-semibold">@{flag.original_user}</div>
+                      <div className="text-xs text-ink-400">{new Date(flag.original_time).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-ink-400 font-semibold mb-1">FLAGGED</div>
+                      <div className="text-white font-semibold">@{flag.flagged_user}</div>
+                      <div className="text-xs text-ink-400">{new Date(flag.flagged_time).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 p-2 rounded-lg bg-ink-800/50 text-xs text-ink-300">{flag.match_detail}</div>
+                  <div className="flex gap-2 mt-3">
+                    <button className="px-3 py-1.5 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all">Confirm Legitimate</button>
+                    <button className="px-3 py-1.5 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all">Confirm Copied</button>
+                    <button className="px-3 py-1.5 rounded-lg bg-ink-700 text-ink-300 text-xs font-bold hover:text-white transition-all">Warn User</button>
+                    <button className="px-3 py-1.5 rounded-lg bg-ink-700 text-ink-300 text-xs font-bold hover:text-white transition-all">Suspend</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PLAYER STATS */}
+      {tab === 'player-stats' && (
+        <div className="space-y-4">
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+            <h3 className="font-display font-bold text-white mb-2">PLAYER PROP RESULTS</h3>
+            <p className="text-sm text-ink-400 mb-4">
+              Enter player stat results after games complete to grade pending prop picks (Anytime TD, Hits, Home Runs, Strikeouts).
+              Once saved, the grading system will automatically win/loss these picks.
+            </p>
+
+            {/* Game selector */}
+            <div className="mb-4">
+              <label className="block text-xs font-bold text-ink-400 uppercase mb-2">Select Game</label>
+              <select
+                value={selectedStatsGame}
+                onChange={async (e) => {
+                  const gameId = e.target.value;
+                  setSelectedStatsGame(gameId);
+                  setStatsSaved(false);
+                  if (!gameId) {
+                    setPendingPropPicks([]);
+                    setPlayerStats([]);
+                    setStatEntries({});
+                    return;
+                  }
+                  // Load pending prop picks for this game + existing stats
+                  const [picksRes, statsRes] = await Promise.all([
+                    supabase.from('picks').select('*').eq('game_id', gameId).eq('result', 'pending'),
+                    supabase.from('player_stats').select('*').eq('game_id', gameId),
+                  ]);
+                  const gamePicks = (picksRes.data as Pick[]) || [];
+                  const allPicks = gamePicks.filter((p) =>
+                    ['Anytime TD', 'Hits', 'Home Runs', 'Strikeouts (P)'].includes(p.market)
+                  );
+                  setPendingPropPicks(allPicks);
+                  setPlayerStats((statsRes.data as PlayerStat[]) || []);
+                  // Initialize stat entries from existing stats
+                  const entries: Record<string, { value: string; didScore: boolean }> = {};
+                  for (const s of (statsRes.data as PlayerStat[]) || []) {
+                    const key = `${s.player_name}:${s.market}`;
+                    entries[key] = { value: String(s.actual_value), didScore: s.did_score_td };
+                  }
+                  setStatEntries(entries);
+                }}
+                className="w-full px-4 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white focus:border-gold-400 focus:outline-none"
+              >
+                <option value="">— Select a completed game —</option>
+                {statsGames.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.sport_name}: {g.away_team} vs {g.home_team} — {g.game_date}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedStatsGame && pendingPropPicks.length === 0 && (
+              <div className="p-4 rounded-lg bg-ink-800/50 text-center">
+                <p className="text-sm text-ink-400">No pending prop picks for this game.</p>
+              </div>
+            )}
+
+            {selectedStatsGame && pendingPropPicks.length > 0 && (
+              <>
+                <div className="space-y-2 mb-4">
+                  <div className="text-xs font-bold text-ink-400 uppercase mb-2">Pending Prop Picks — Enter Results</div>
+                  {pendingPropPicks.map((pick) => {
+                    const statKey = `${pick.selection.split(' ')[0]}:${pick.market}`;
+                    const entry = statEntries[statKey] || { value: '', didScore: false };
+                    return (
+                      <div key={pick.id} className="flex items-center gap-3 p-3 rounded-lg bg-ink-800/50">
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-semibold text-white">
+                            {pick.market} — {pick.selection}
+                          </div>
+                          {pick.line && <div className="text-xs text-ink-400">Line: {pick.line}</div>}
+                        </div>
+                        {pick.market === 'Anytime TD' ? (
+                          <label className="flex items-center gap-2 text-sm text-ink-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={entry.didScore}
+                              onChange={(e) => {
+                                const k = `${pick.selection}:${pick.market}`;
+                                setStatEntries((prev) => ({
+                                  ...prev,
+                                  [k]: { value: e.target.checked ? '1' : '0', didScore: e.target.checked },
+                                }));
+                              }}
+                              className="w-4 h-4 accent-gold-400"
+                            />
+                            Scored TD
+                          </label>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={entry.value}
+                            onChange={(e) => {
+                              const playerName = pick.selection.replace(/\s+(Over|Under)$/i, '').trim();
+                              const k = `${playerName}:${pick.market}`;
+                              setStatEntries((prev) => ({
+                                ...prev,
+                                [k]: { value: e.target.value, didScore: false },
+                              }));
+                            }}
+                            placeholder="Actual"
+                            className="w-20 px-2 py-1.5 rounded-lg bg-ink-900 border border-ink-700 text-white text-sm text-center focus:border-gold-400 focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {statsSaved && (
+                  <div className="mb-3 p-3 rounded-lg bg-success-500/10 border border-success-500/30 flex items-center gap-2">
+                    <Trophy size={14} className="text-success-500" />
+                    <span className="text-xs text-success-500">Stats saved! Prop picks will be graded on next grading run.</span>
+                  </div>
+                )}
+
+                <button
+                  onClick={async () => {
+                    if (!selectedStatsGame) return;
+                    setSavingStats(true);
+                    setStatsSaved(false);
+                    const game = statsGames.find((g) => g.id === selectedStatsGame);
+                    if (!game) { setSavingStats(false); return; }
+
+                    // Build upsert rows
+                    const rows: Array<{ game_id: string; event_id: string; player_name: string; market: string; actual_value: number; did_score_td: boolean }> = [];
+                    for (const [key, val] of Object.entries(statEntries)) {
+                      const [playerName, market] = key.split(':');
+                      const value = parseFloat(val.value) || 0;
+                      if (val.value === '' && !val.didScore) continue;
+                      rows.push({
+                        game_id: selectedStatsGame,
+                        event_id: game.event_id,
+                        player_name: playerName,
+                        market,
+                        actual_value: value,
+                        did_score_td: val.didScore,
+                      });
+                    }
+
+                    if (rows.length > 0) {
+                      await supabase.from('player_stats')
+                        .upsert(rows, { onConflict: 'event_id,player_name,market' });
+                    }
+
+                    setSavingStats(false);
+                    setStatsSaved(true);
+                  }}
+                  disabled={savingStats}
+                  className="w-full py-3 rounded-xl bg-gradient-gold text-ink-950 font-display font-bold hover:shadow-gold transition-all disabled:opacity-50"
+                >
+                  {savingStats ? <Loader2 size={18} className="animate-spin mx-auto" /> : 'SAVE PLAYER STATS'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatBox({ label, value, accent }: { label: string; value: string; accent?: 'gold' | 'error' | 'warning' }) {
+  return (
+    <div className="p-4 rounded-xl bg-gradient-card border border-ink-700">
+      <div className="text-xs font-semibold text-ink-400 uppercase tracking-wider mb-1">{label}</div>
+      <div className={`font-display font-black text-2xl ${accent === 'gold' ? 'text-gold-400' : accent === 'error' ? 'text-error-500' : accent === 'warning' ? 'text-warning-500' : 'text-white'}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ on }: { on: boolean }) {
+  return (
+    <span className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${on ? 'bg-success-500/20 text-success-500' : 'bg-error-500/20 text-error-500'}`}>
+      {on ? 'ON' : 'OFF'}
+    </span>
+  );
+}

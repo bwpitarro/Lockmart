@@ -1,0 +1,3 @@
+[functions.odds-api]
+verify_jwt = true
+entrypoint = "./functions/odds-api/index.ts"
