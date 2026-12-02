@@ -11,7 +11,11 @@
     },
     "stripe-webhook": {
       "hasChanged": false,
-      "hash": "9bf2df3e0964544d97c54fca0e1691e4f342a73208cb73f8d98153aba5260049"
+      "hash": "ec869065591fa940a0fbe82bf28bfdd0722104c2e4afd50b8670b46aac68054d"
+    },
+    "stripe-cancel": {
+      "hasChanged": false,
+      "hash": "75cb53468c67e8639008590bcc7c857b002211ba64e80d3986dcfc1fc2a56b89"
     }
   }
 }

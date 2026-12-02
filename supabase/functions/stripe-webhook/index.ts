@@ -86,6 +86,7 @@ Deno.serve(async (req: Request) => {
             const { data: granted, error: grantErr } = await supabaseAdmin.rpc('grant_credits_admin', {
               p_user_id: userId,
               p_bundle_size: bundleSize,
+              p_payment_intent: paymentIntentId,
             });
             if (grantErr || !granted?.ok) {
               throw new Error(`credit grant failed for ${userId}`);
@@ -102,13 +103,7 @@ Deno.serve(async (req: Request) => {
               })
               .eq('stripe_checkout_session_id', session.id);
 
-            await supabaseAdmin
-              .from('pick_credit_purchases')
-              .update({
-                status: 'completed',
-                stripe_payment_intent_id: paymentIntentId,
-              })
-              .eq('stripe_payment_intent_id', paymentIntentId);
+
           }
           break;
         }
@@ -142,6 +137,11 @@ Deno.serve(async (req: Request) => {
 
             const gross = (invoice.amount_paid ?? 0) / 100;
 
+            // Stripe's actual period end, so "paid through" is exact
+            const periodEndTs = sub.current_period_end
+              ? new Date(sub.current_period_end * 1000).toISOString()
+              : null;
+
             const { data: result, error: recErr } = await supabaseAdmin.rpc('record_paid_subscription', {
               p_subscriber_id: userId,
               p_creator_id: creatorId,
@@ -149,6 +149,7 @@ Deno.serve(async (req: Request) => {
               p_stripe_fee: fee,
               p_invoice_id: invoice.id,
               p_stripe_subscription_id: subscriptionId,
+              p_period_end: periodEndTs,
             });
             if (recErr) throw recErr;
 
@@ -201,10 +202,24 @@ Deno.serve(async (req: Request) => {
         case 'customer.subscription.updated': {
           const subscription = event.data.object as Stripe.Subscription;
           const status = subscription.status;
-          if (status === 'active' || status === 'trialing') {
-            // Reactivation after a failed payment recovered — nothing to grant
-            // here; invoice.paid handles the money.
-          } else if (status === 'past_due' || status === 'unpaid') {
+
+          if (subscription.cancel_at_period_end) {
+            // Cancellation scheduled: keep access until the period end, no renewal charge.
+            await supabaseAdmin
+              .from('creator_subscriptions')
+              .update({
+                cancel_scheduled_at: new Date(subscription.cancel_at * 1000).toISOString(),
+              })
+              .eq('stripe_subscription_id', subscription.id);
+          } else if (status === 'active' || status === 'trialing') {
+            // Reactivated or renewal — clear any scheduled-cancel flag.
+            await supabaseAdmin
+              .from('creator_subscriptions')
+              .update({ cancel_scheduled_at: null })
+              .eq('stripe_subscription_id', subscription.id);
+          }
+
+          if (status === 'past_due' || status === 'unpaid') {
             await supabaseAdmin.rpc('deactivate_subscription_by_stripe_id', {
               p_stripe_subscription_id: subscription.id,
               p_status: 'past_due',
@@ -229,17 +244,21 @@ Deno.serve(async (req: Request) => {
           const charge = event.data.object as Stripe.Charge;
           const piId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
           if (!piId) break;
-          const refunded = charge.amount_refunded / 100;
-          const { data: result } = await supabaseAdmin.rpc('claim_refund', {
-            p_payment_intent: piId,
-            p_amount: refunded,
-            p_stripe_refund_id: charge.refunds?.data[0]?.id ?? null,
-            p_kind: 'refund',
-          });
-          // 'exceeds_paid' or errors are logged for admin review; the ledger
-          // stays consistent either way.
-          if (result !== 'ok') {
-            console.error('refund claim result:', result, piId);
+
+          // Process each refund item individually (partial + full refunds), each
+          // with its own refund id so duplicates can never double-deduct.
+          const refundItems = charge.refunds?.data?.filter((r) => r.status === 'succeeded') ?? [];
+          for (const refund of refundItems) {
+            const { data: result, error: refundErr } = await supabaseAdmin.rpc('process_credit_refund', {
+              p_payment_intent: piId,
+              p_amount: refund.amount / 100,
+              p_stripe_refund_id: refund.id,
+            });
+            if (refundErr) {
+              console.error('refund processing error:', refund.id, refundErr);
+            } else if (result === 'flagged' || result === 'payment_not_found') {
+              console.error('refund needs attention:', result, refund.id, piId);
+            }
           }
           break;
         }

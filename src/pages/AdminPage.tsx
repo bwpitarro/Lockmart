@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat } from '@/types';
+import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
 import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
 
-type AdminTab = 'overview' | 'users' | 'picks' | 'creator-fund' | 'financials' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'users' | 'picks' | 'creator-fund' | 'financials' | 'refunds' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
 
 export default function AdminPage() {
   const { profile } = useAuth();
@@ -30,6 +30,12 @@ export default function AdminPage() {
   const [statEntries, setStatEntries] = useState<Record<string, { value: string; didScore: boolean }>>({});
   const [savingStats, setSavingStats] = useState(false);
   const [statsSaved, setStatsSaved] = useState(false);
+
+  // Refund review state
+  const [refundCases, setRefundCases] = useState<RefundReviewCase[]>([]);
+  const [refundsLoading, setRefundsLoading] = useState(false);
+  const [refundsLoaded, setRefundsLoaded] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -88,6 +94,7 @@ export default function AdminPage() {
     { key: 'picks', label: 'Picks', icon: TrendingUp },
     { key: 'creator-fund', label: 'Creator Fund', icon: DollarSign },
     { key: 'financials', label: 'Financials', icon: Wallet },
+    { key: 'refunds', label: 'Refund Review', icon: RotateCcw },
     { key: 'sharing', label: 'Sharing', icon: Share2 },
     { key: 'states', label: 'States', icon: Map },
     { key: 'copy-flags', label: 'Copy Flags', icon: Flag },
@@ -486,6 +493,138 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+          </div>
+        );
+      })()}
+
+      {/* REFUND REVIEW */}
+      {tab === 'refunds' && (() => {
+        async function loadRefunds() {
+          setRefundsLoading(true);
+          const { data, error } = await supabase.rpc('get_refund_reviews');
+          if (!error) setRefundCases((data as RefundReviewCase[]) || []);
+          setRefundsLoaded(true);
+          setRefundsLoading(false);
+        }
+
+        if (!refundsLoaded && !refundsLoading) {
+          loadRefunds();
+        }
+
+        async function markReviewed(reviewId: string) {
+          setReviewingId(reviewId);
+          const { error } = await supabase.rpc('mark_refund_reviewed', { p_review_id: reviewId });
+          if (!error) {
+            setRefundCases((prev) =>
+              prev.map((c) => (c.review_id === reviewId ? { ...c, review_status: 'reviewed' } : c))
+            );
+          }
+          setReviewingId(null);
+        }
+
+        const pending = refundCases.filter((c) => c.review_status === 'pending');
+        const resolved = refundCases.filter((c) => c.review_status !== 'pending');
+
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-3">
+              <StatBox label="Needs Review" value={String(pending.length)} accent="warning" />
+              <StatBox label="Auto-Resolved" value={String(refundCases.filter((c) => c.review_status === 'auto_resolved').length)} />
+              <StatBox label="Reviewed" value={String(refundCases.filter((c) => c.review_status === 'reviewed').length)} />
+            </div>
+            <p className="text-xs text-ink-400">
+              Unused credits are removed automatically when a bundle is refunded. Cases where credits were already spent (or could not be attributed) are listed here — no credits beyond the unused remainder are ever deducted automatically, and creator earnings are never reversed automatically.
+            </p>
+
+            {refundsLoading && (
+              <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
+                <Loader2 size={24} className="animate-spin mx-auto text-gold-400" />
+              </div>
+            )}
+
+            {!refundsLoading && refundCases.length === 0 && (
+              <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
+                <p className="text-ink-400">No refunds recorded yet.</p>
+              </div>
+            )}
+
+            {pending.map((c) => (
+              <div key={c.review_id} className="p-4 rounded-xl bg-gradient-card border border-warning-500/30">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs font-bold px-2 py-1 rounded bg-warning-500/20 text-warning-500">NEEDS REVIEW</span>
+                  <span className="text-xs text-ink-400">
+                    {new Date(c.refund_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                  <div>
+                    <div className="text-xs text-ink-400 font-semibold mb-0.5">User</div>
+                    <div className="text-white font-semibold">@{c.username || 'Unknown'}</div>
+                    <div className="text-xs text-ink-500">{c.user_email || ''}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-ink-400 font-semibold mb-0.5">Original Purchase</div>
+                    <div className="text-white">{c.bundle_size ?? '?'} credits — {formatCurrency(Number(c.payment_amount ?? 0))}</div>
+                    <div className="text-xs text-ink-500">
+                      {c.purchase_date ? new Date(c.purchase_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-ink-400 font-semibold mb-0.5">Refund / Credits</div>
+                    <div className="text-error-500 font-bold">{formatCurrency(Number(c.refund_amount))} refunded</div>
+                    <div className="text-xs text-ink-400">
+                      {c.credits_issued} issued · {c.credits_spent} spent · {c.credits_removed} removed
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-ink-400 font-semibold mb-0.5">Stripe Reference</div>
+                    <div className="text-xs text-ink-300 break-all">{c.stripe_payment_intent || '—'}</div>
+                    <div className="text-xs text-ink-500 break-all">{c.stripe_refund_id || '—'}</div>
+                  </div>
+                </div>
+                <div className="mt-3 p-2 rounded-lg bg-ink-800/50 text-xs text-ink-300">
+                  Reason: {c.review_reason === 'credits_already_spent'
+                    ? 'Some or all credits from this purchase were already spent on unlocks.'
+                    : 'Credits from this purchase could not be attributed (older purchase before per-purchase tracking).'}
+                </div>
+                <div className="flex justify-end mt-3">
+                  <button
+                    onClick={() => markReviewed(c.review_id)}
+                    disabled={reviewingId === c.review_id}
+                    className="px-4 py-2 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all disabled:opacity-50 flex items-center gap-2"
+                  >
+                    {reviewingId === c.review_id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                    MARK REVIEWED
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {resolved.length > 0 && (
+              <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+                <h3 className="font-display font-bold text-white mb-3">RESOLVED CASES</h3>
+                <div className="space-y-2">
+                  {resolved.map((c) => (
+                    <div key={c.review_id} className="flex items-center justify-between p-3 rounded-lg bg-ink-800/50 text-sm">
+                      <div>
+                        <span className="font-semibold text-white">@{c.username || 'Unknown'}</span>
+                        <span className="text-ink-400 ml-2 text-xs">
+                          {formatCurrency(Number(c.refund_amount))} refunded · {c.credits_spent} credits were spent · {c.credits_removed} removed
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-xs font-bold px-2 py-1 rounded ${c.review_status === 'reviewed' ? 'bg-success-500/20 text-success-500' : 'bg-ink-700 text-ink-300'}`}>
+                          {c.review_status === 'reviewed' ? 'REVIEWED' : 'AUTO-RESOLVED'}
+                        </span>
+                        <span className="text-xs text-ink-500">
+                          {new Date(c.refund_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

@@ -6,6 +6,10 @@ entrypoint = "./functions/odds-api/index.ts"
 verify_jwt = true
 entrypoint = "./functions/stripe-checkout/index.ts"
 
+[functions.stripe-cancel]
+verify_jwt = true
+entrypoint = "./functions/stripe-cancel/index.ts"
+
 [functions.stripe-webhook]
 verify_jwt = false
 entrypoint = "./functions/stripe-webhook/index.ts"

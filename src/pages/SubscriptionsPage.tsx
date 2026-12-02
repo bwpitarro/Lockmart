@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CreditCard, Loader2, X, Calendar, DollarSign, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CreditCard, Loader2, X, Calendar, DollarSign, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatCurrency } from '@/lib/utils';
 import type { CreatorSubscription, Profile } from '@/types';
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
 
 export default function SubscriptionsPage() {
   const { session, refreshSubscriptions } = useAuth();
@@ -61,14 +65,55 @@ export default function SubscriptionsPage() {
     if (!session || cancelingId) return;
     setCancelingId(sub.id);
 
-    const { error } = await supabase.rpc('cancel_subscription', {
-      p_subscription_id: sub.id,
-    });
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
 
-    if (!error) {
-      setSubs((prev) => prev.map((s) => (s.id === sub.id ? { ...s, status: 'canceled' } : s)));
-      refreshSubscriptions();
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/stripe-cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ subscription_id: sub.id }),
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        if (payload?.error === 'ALREADY_SCHEDULED') {
+          setSubs((prev) =>
+            prev.map((s) =>
+              s.id === sub.id
+                ? { ...s, cancel_scheduled_at: s.current_period_end } as CreatorSubscription
+                : s
+            )
+          );
+          setNotice({ kind: 'success', text: 'This cancellation was already scheduled.' });
+        } else {
+          setNotice({ kind: 'error', text: 'Could not cancel the subscription. Please try again.' });
+        }
+        setCancelingId(null);
+        return;
+      }
+
+      const data = await response.json();
+      if (data?.ok) {
+        setSubs((prev) =>
+          prev.map((s) => (s.id === sub.id ? { ...s, cancel_scheduled_at: data.cancel_scheduled_at } : s))
+        );
+        setNotice({
+          kind: 'success',
+          text: `Cancellation scheduled. Recurring billing has stopped — you keep full access through ${formatDate(
+            data.cancel_scheduled_at || sub.current_period_end
+          )}. You will not be charged again.`,
+        });
+        refreshSubscriptions();
+      }
+    } catch {
+      setNotice({ kind: 'error', text: 'Something went wrong cancelling the subscription.' });
     }
+
     setCancelingId(null);
   }
 
@@ -85,13 +130,15 @@ export default function SubscriptionsPage() {
 
   const activeSubs = subs.filter((s) => s.status === 'active');
   const canceledSubs = subs.filter((s) => s.status !== 'active');
-  const totalMonthly = activeSubs.reduce((sum, s) => sum + Number(s.monthly_price), 0);
+  const totalMonthly = activeSubs
+    .filter((s) => !s.cancel_scheduled_at)
+    .reduce((sum, s) => sum + Number(s.monthly_price), 0);
 
   return (
     <div className="p-6 lg:p-8 max-w-4xl mx-auto">
       <div className="mb-8">
         <h1 className="font-display font-black text-4xl text-white mb-2">MY SUBSCRIPTIONS</h1>
-        <p className="text-ink-300">Manage your creator subscriptions. Cancel anytime — access continues until the period ends.</p>
+        <p className="text-ink-300">Manage your creator subscriptions. Cancel anytime — access continues until the paid-through date.</p>
       </div>
 
       {notice && (
@@ -137,6 +184,7 @@ export default function SubscriptionsPage() {
         <div className="space-y-3">
           {activeSubs.map((sub) => {
             const creator = creators.get(sub.creator_id);
+            const scheduled = Boolean(sub.cancel_scheduled_at);
             const periodEnd = new Date(sub.current_period_end);
             const daysLeft = Math.max(0, Math.ceil((periodEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
             return (
@@ -152,27 +200,47 @@ export default function SubscriptionsPage() {
                     </div>
                   </Link>
                   <div className="flex-1 min-w-0">
-                    <Link to={`/profile/${creator?.username}`} className="font-display font-bold text-lg text-white hover:text-gold-400 transition-colors">
-                      @{creator?.username || 'Unknown'}
-                    </Link>
-                    <div className="flex items-center gap-4 mt-1 text-sm text-ink-400">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Link to={`/profile/${creator?.username}`} className="font-display font-bold text-lg text-white hover:text-gold-400 transition-colors">
+                        @{creator?.username || 'Unknown'}
+                      </Link>
+                      {scheduled && (
+                        <span className="flex items-center gap-1 text-xs font-bold px-2 py-1 rounded bg-warning-500/20 text-warning-500">
+                          <Clock size={12} />
+                          CANCELLATION SCHEDULED
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-4 mt-1 text-sm text-ink-400 flex-wrap">
                       <span className="flex items-center gap-1">
                         <DollarSign size={14} className="text-gold-400" />
                         {formatCurrency(Number(sub.monthly_price))}/mo
                       </span>
                       <span className="flex items-center gap-1">
                         <Calendar size={14} />
-                        {daysLeft} days left
+                        {scheduled
+                          ? `Paid through ${formatDate(sub.current_period_end)}`
+                          : `Next billing date ${formatDate(sub.current_period_end)}`}
+                      </span>
+                      <span>
+                        {daysLeft} day{daysLeft !== 1 ? 's' : ''} left
                       </span>
                     </div>
+                    {scheduled && (
+                      <p className="text-xs text-ink-500 mt-1">
+                        You will not be charged again. Access ends after {formatDate(sub.current_period_end)} unless you resubscribe.
+                      </p>
+                    )}
                   </div>
-                  <button
-                    onClick={() => handleCancel(sub)}
-                    disabled={cancelingId === sub.id}
-                    className="flex-shrink-0 px-4 py-2.5 rounded-lg bg-ink-800 border border-ink-700 text-ink-300 text-sm font-semibold hover:border-error-500/40 hover:text-error-500 transition-all disabled:opacity-50"
-                  >
-                    {cancelingId === sub.id ? <Loader2 size={16} className="animate-spin" /> : 'CANCEL'}
-                  </button>
+                  {!scheduled && (
+                    <button
+                      onClick={() => handleCancel(sub)}
+                      disabled={cancelingId === sub.id}
+                      className="flex-shrink-0 px-4 py-2.5 rounded-lg bg-ink-800 border border-ink-700 text-ink-300 text-sm font-semibold hover:border-error-500/40 hover:text-error-500 transition-all disabled:opacity-50"
+                    >
+                      {cancelingId === sub.id ? <Loader2 size={16} className="animate-spin" /> : 'CANCEL'}
+                    </button>
+                  )}
                 </div>
               </div>
             );

@@ -306,6 +306,7 @@ export interface CreatorSubscription {
   current_period_start: string;
   current_period_end: string;
   canceled_at: string | null;
+  cancel_scheduled_at?: string | null;
   stripe_subscription_id: string | null;
   payment_status: string;
   created_at: string;
@@ -352,6 +353,24 @@ export interface CreditBundle {
   label: string;
   perPick: string;
   popular?: boolean;
+}
+
+export interface RefundReviewCase {
+  review_id: string;
+  username: string | null;
+  user_email: string | null;
+  bundle_size: number | null;
+  purchase_date: string | null;
+  payment_amount: number | null;
+  refund_amount: number;
+  credits_issued: number;
+  credits_spent: number;
+  credits_removed: number;
+  refund_date: string;
+  review_status: 'pending' | 'auto_resolved' | 'reviewed';
+  review_reason: string;
+  stripe_payment_intent: string | null;
+  stripe_refund_id: string | null;
 }
 
 
