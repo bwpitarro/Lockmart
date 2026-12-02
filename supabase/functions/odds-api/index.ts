@@ -236,6 +236,30 @@ function getSupabaseClient() {
   return createClient(url, serviceKey);
 }
 
+// Grade a pick exactly once: the update only lands while the row is still
+// 'pending', and every actual grade writes an auditable history row.
+async function recordGrade(
+  sb: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  pickId: string,
+  result: string,
+  source = "odds_api"
+): Promise<boolean> {
+  const { data, error } = await sb
+    .from("picks")
+    .update({ result, graded_at: new Date().toISOString(), grading_source: source })
+    .eq("id", pickId)
+    .eq("result", "pending")
+    .select("id");
+  if (error || !data || data.length === 0) return false;
+  await sb.from("pick_grading_history").insert({
+    pick_id: pickId,
+    old_result: "pending",
+    new_result: result,
+    source,
+  });
+  return true;
+}
+
 async function getCached(key: string): Promise<{ payload: unknown } | null> {
   const sb = getSupabaseClient();
   if (!sb) return null;
@@ -965,6 +989,8 @@ Deno.serve(async (req: Request) => {
                 away_score: awayScore,
                 home_score: homeScore,
                 status: "completed",
+                score_source: "the_odds_api",
+                score_updated_at: new Date().toISOString(),
               }).eq("event_id", se.id);
             }
           }
@@ -1023,7 +1049,7 @@ Deno.serve(async (req: Request) => {
         }
 
         if (result !== "pending") {
-          await sb.from("picks").update({ result }).eq("id", pickId);
+          await recordGrade(sb, pickId, result);
           graded++;
         }
       }
@@ -1094,7 +1120,7 @@ Deno.serve(async (req: Request) => {
         }
 
         if (result !== "pending") {
-          await sb.from("picks").update({ result }).eq("id", pickId);
+          await recordGrade(sb, pickId, result);
           graded++;
         }
       }
@@ -1314,7 +1340,7 @@ Deno.serve(async (req: Request) => {
           }
 
           if (legResult !== "pending") {
-            await sb.from("parlay_legs").update({ result: legResult }).eq("id", legId);
+            await sb.from("parlay_legs").update({ result: legResult }).eq("id", legId).eq("result", "pending");
             updatedParlayIds.add(parlayId);
             graded++;
           }
@@ -1402,6 +1428,14 @@ Deno.serve(async (req: Request) => {
     }
 
     allGames.sort((a, b) => new Date(a.commence_time).getTime() - new Date(b.commence_time).getTime());
+
+    // Persist to the games table (upsert on event id; never overwrites scores,
+    // never moves a started game's time, never blanks valid odds)
+    const sb = getSupabaseClient();
+    if (sb && allGames.length > 0) {
+      const { error: syncErr } = await sb.rpc("sync_games_from_api", { p_games: allGames });
+      if (syncErr) console.error("sync_games_from_api failed:", syncErr);
+    }
 
     // Save to cache
     await setCached(gamesCacheKey, { games: allGames, using_mock: false });

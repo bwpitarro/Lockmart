@@ -50,6 +50,8 @@ export interface Game {
   week: number;
   away_score?: number | null;
   home_score?: number | null;
+  score_source?: string | null;
+  score_updated_at?: string | null;
 }
 
 export interface Pick {
@@ -74,6 +76,10 @@ export interface Pick {
   copy_status: string;
   share_url: string;
   units: number;
+  game_commence_time?: string | null;
+  graded_at?: string | null;
+  grading_source?: string | null;
+  voided?: boolean;
 }
 
 export interface MembershipPlan {

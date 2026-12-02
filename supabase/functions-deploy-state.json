@@ -3,7 +3,11 @@
   "functions": {
     "odds-api": {
       "hasChanged": false,
-      "hash": "8b49e43a7d0caa5528d9e1af222893189eef849f2cffb50304d050fed9934677"
+      "hash": "755718124bc2316f6e5a2b4c9ccaf3f7b43a1e7f7d7f1f5b3c4a6bb29d5539fd"
+    },
+    "stripe-cancel": {
+      "hasChanged": false,
+      "hash": "75cb53468c67e8639008590bcc7c857b002211ba64e80d3986dcfc1fc2a56b89"
     },
     "stripe-checkout": {
       "hasChanged": false,
@@ -12,10 +16,6 @@
     "stripe-webhook": {
       "hasChanged": false,
       "hash": "ec869065591fa940a0fbe82bf28bfdd0722104c2e4afd50b8670b46aac68054d"
-    },
-    "stripe-cancel": {
-      "hasChanged": false,
-      "hash": "75cb53468c67e8639008590bcc7c857b002211ba64e80d3986dcfc1fc2a56b89"
     }
   }
 }

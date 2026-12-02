@@ -43,7 +43,6 @@ export default function DashboardPage() {
   useEffect(() => {
     async function loadData() {
       if (!profile) return;
-      await gradePicks();
       const [picksRes, acctRes, txRes, parlaysRes, allPicksRes, unlocksRes] = await Promise.all([
         supabase.from('picks').select('*').eq('user_id', profile.user_id).order('submitted_at', { ascending: false }),
         supabase.from('pick_credit_accounts').select('*').eq('user_id', profile.user_id).maybeSingle(),
@@ -70,9 +69,9 @@ export default function DashboardPage() {
       }
       let best: { username: string; winPct: number } | null = null;
       for (const [username, rec] of userMap) {
-        const graded = rec.wins + rec.losses + rec.pushes;
-        if (graded < 5) continue;
-        const pct = (rec.wins / graded) * 100;
+        const decided = rec.wins + rec.losses;
+        if (decided < 5) continue;
+        const pct = (rec.wins / decided) * 100;
         if (!best || pct > best.winPct) best = { username, winPct: pct };
       }
       setTopPick(best);

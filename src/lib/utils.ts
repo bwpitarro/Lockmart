@@ -39,9 +39,10 @@ export function calculateRecord(picks: Pick[]): PickRecord {
   const wins = picks.filter((p) => p.result === 'WIN').length;
   const losses = picks.filter((p) => p.result === 'LOSS').length;
   const pushes = picks.filter((p) => p.result === 'PUSH').length;
-  const graded = wins + losses + pushes;
-  const total = picks.length;
-  const winPercentage = graded > 0 ? (wins / graded) * 100 : 0;
+  const total = picks.filter((p) => p.result !== 'pending').length;
+  // Pushes do not count in the win/loss denominator
+  const decided = wins + losses;
+  const winPercentage = decided > 0 ? (wins / decided) * 100 : 0;
   return { wins, losses, pushes, total, winPercentage };
 }
 

@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
 import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
 
-type AdminTab = 'overview' | 'users' | 'picks' | 'creator-fund' | 'financials' | 'refunds' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'refunds' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
+
+interface GradingHistoryRow {
+  old_result: string | null;
+  new_result: string | null;
+  source: string | null;
+  reason: string | null;
+  created_at: string;
+}
 
 export default function AdminPage() {
   const { profile } = useAuth();
@@ -37,6 +45,19 @@ export default function AdminPage() {
   const [refundsLoaded, setRefundsLoaded] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
 
+  // Grading & integrity state
+  const [gradingGames, setGradingGames] = useState<Game[]>([]);
+  const [selectedGradingGame, setSelectedGradingGame] = useState<string>('');
+  const [gradingGamePicks, setGradingGamePicks] = useState<Pick[]>([]);
+  const [gradingResults, setGradingResults] = useState<Record<string, string>>({});
+  const [gradingReasons, setGradingReasons] = useState<Record<string, string>>({});
+  const [gradingBusyId, setGradingBusyId] = useState<string | null>(null);
+  const [gradingMessage, setGradingMessage] = useState<string | null>(null);
+  const [gradingError, setGradingError] = useState('');
+  const [historyPick, setHistoryPick] = useState<Pick | null>(null);
+  const [historyRows, setHistoryRows] = useState<GradingHistoryRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
   useEffect(() => {
     async function loadData() {
       const [profilesRes, picksRes, fundRes, flagsRes, statesRes, auditRes, memRes] = await Promise.all([
@@ -57,14 +78,14 @@ export default function AdminPage() {
       setAuditLogs((auditRes.data as StateAuditLog[]) || []);
       setMemberships((memRes.data as UserMembership[]) || []);
 
-      // Load completed games for player stats tab
+      // Load completed games for player stats tab + grading tab
       const { data: completedGames } = await supabase
         .from('games')
         .select('*')
-        .in('sport_key', ['nfl', 'mlb'])
         .order('commence_time', { ascending: false })
-        .limit(50);
+        .limit(100);
       setStatsGames((completedGames as Game[]) || []);
+      setGradingGames((completedGames as Game[]) || []);
 
       setLoading(false);
     }
@@ -92,6 +113,7 @@ export default function AdminPage() {
     { key: 'overview', label: 'Overview', icon: BarChart3 },
     { key: 'users', label: 'Users', icon: Users },
     { key: 'picks', label: 'Picks', icon: TrendingUp },
+    { key: 'grading', label: 'Grading', icon: ShieldCheck },
     { key: 'creator-fund', label: 'Creator Fund', icon: DollarSign },
     { key: 'financials', label: 'Financials', icon: Wallet },
     { key: 'refunds', label: 'Refund Review', icon: RotateCcw },
@@ -224,6 +246,235 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* GRADING & INTEGRITY */}
+      {tab === 'grading' && (() => {
+        async function selectGradingGame(gameId: string) {
+          setSelectedGradingGame(gameId);
+          setGradingMessage(null);
+          setGradingError('');
+          setGradingResults({});
+          setGradingReasons({});
+          if (!gameId) {
+            setGradingGamePicks([]);
+            return;
+          }
+          const { data } = await supabase
+            .from('picks')
+            .select('*')
+            .eq('game_id', gameId)
+            .order('submitted_at', { ascending: false });
+          setGradingGamePicks((data as Pick[]) || []);
+        }
+
+        async function applyResult(pick: Pick) {
+          const newResult = gradingResults[pick.id];
+          const reason = (gradingReasons[pick.id] || '').trim();
+          if (!newResult) {
+            setGradingError('Choose WIN, LOSS, PUSH, or VOID first.');
+            return;
+          }
+          if (reason.length < 3) {
+            setGradingError('A reason of at least 3 characters is required for every correction.');
+            return;
+          }
+          setGradingBusyId(pick.id);
+          setGradingError('');
+          setGradingMessage(null);
+          const { error } = await supabase.rpc('admin_correct_pick_result', {
+            p_pick_id: pick.id,
+            p_new_result: newResult,
+            p_reason: reason,
+          });
+          setGradingBusyId(null);
+          if (error) {
+            if (error.message.includes('NOT_AUTHORIZED')) setGradingError('Admin access required.');
+            else if (error.message.includes('REASON_REQUIRED')) setGradingError('A reason of at least 3 characters is required.');
+            else if (error.message.includes('INVALID_RESULT')) setGradingError('Result must be WIN, LOSS, PUSH, or VOID.');
+            else setGradingError('Could not apply the correction. Please try again.');
+            return;
+          }
+          setGradingGamePicks((prev) =>
+            prev.map((p) => (p.id === pick.id ? { ...p, result: newResult, graded_at: new Date().toISOString(), grading_source: 'admin' } : p))
+          );
+          setGradingMessage(`Pick by @${pick.username} set to ${newResult}. The change was recorded in the grading history.`);
+          setGradingResults((prev) => ({ ...prev, [pick.id]: '' }));
+          setGradingReasons((prev) => ({ ...prev, [pick.id]: '' }));
+        }
+
+        async function openHistory(pick: Pick) {
+          setHistoryPick(pick);
+          setHistoryRows([]);
+          setHistoryLoading(true);
+          const { data, error } = await supabase.rpc('get_grading_history', { p_pick_id: pick.id });
+          setHistoryLoading(false);
+          if (!error) setHistoryRows((data as GradingHistoryRow[]) || []);
+        }
+
+        const nowMs = Date.now();
+        const startedGames = gradingGames.filter((g) => new Date(g.commence_time).getTime() <= nowMs);
+
+        return (
+          <div className="space-y-4">
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-2">GRADING OVERSIGHT</h3>
+              <p className="text-sm text-ink-400">
+                Review picks for completed games. Normal grading happens automatically from verified final scores; use this
+                screen only to review pending picks on finished games or to correct a wrong result. Every change requires a
+                written reason and is permanently recorded in the grading history.
+              </p>
+            </div>
+
+            <div className="mb-2">
+              <label className="block text-xs font-bold text-ink-400 uppercase mb-2">Completed Game</label>
+              <select
+                value={selectedGradingGame}
+                onChange={(e) => selectGradingGame(e.target.value)}
+                className="w-full px-4 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white focus:border-gold-400 focus:outline-none"
+              >
+                <option value="">— Select a game that has started —</option>
+                {startedGames.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.sport_name}: {g.away_team} vs {g.home_team} — {g.game_date}
+                    {g.status !== 'completed' ? ` (${g.status})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {gradingError && (
+              <div className="p-3 rounded-lg bg-error-500/10 border border-error-500/30 flex items-center gap-2">
+                <AlertCircle size={14} className="text-error-500 flex-shrink-0" />
+                <span className="text-xs text-error-500">{gradingError}</span>
+              </div>
+            )}
+            {gradingMessage && (
+              <div className="p-3 rounded-lg bg-success-500/10 border border-success-500/30 flex items-center gap-2">
+                <Check size={14} className="text-success-500 flex-shrink-0" />
+                <span className="text-xs text-success-500">{gradingMessage}</span>
+              </div>
+            )}
+
+            {selectedGradingGame && gradingGamePicks.length === 0 && (
+              <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
+                <p className="text-ink-400">No picks on this game.</p>
+              </div>
+            )}
+
+            {selectedGradingGame && gradingGamePicks.length > 0 && (
+              <div className="space-y-2">
+                {gradingGamePicks.map((pick) => {
+                  const isPending = pick.result === 'pending';
+                  const current = gradingResults[pick.id] || '';
+                  return (
+                    <div key={pick.id} className={`p-4 rounded-xl border ${isPending ? 'bg-gradient-card border-warning-500/30' : 'bg-gradient-card border-ink-700'}`}>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-white">
+                            @{pick.username} — {pick.market}: {pick.selection} {pick.line} ({pick.odds})
+                            {pick.units && pick.units > 1 ? ` · ${pick.units}u` : ''}
+                          </div>
+                          <div className="text-xs text-ink-400 mt-0.5">
+                            Submitted {new Date(pick.submitted_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                            {pick.graded_at && ` · Graded ${new Date(pick.graded_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} via ${pick.grading_source || 'unknown'}`}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0 ml-3">
+                          <span className={`text-xs font-bold px-2.5 py-1 rounded ${
+                            pick.result === 'WIN' ? 'bg-success-500/20 text-success-500' :
+                            pick.result === 'LOSS' ? 'bg-error-500/20 text-error-500' :
+                            pick.result === 'PUSH' ? 'bg-warning-500/20 text-warning-500' :
+                            pick.result === 'VOID' ? 'bg-ink-700 text-ink-300' :
+                            'bg-warning-500/20 text-warning-500'
+                          }`}>
+                            {pick.result.toUpperCase()}
+                          </span>
+                          <button
+                            onClick={() => openHistory(pick)}
+                            className="flex items-center gap-1 text-xs font-semibold text-ink-300 hover:text-gold-400 transition-colors"
+                          >
+                            <History size={12} />
+                            History
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-col md:flex-row md:items-center gap-2">
+                        <select
+                          value={current}
+                          onChange={(e) => setGradingResults((prev) => ({ ...prev, [pick.id]: e.target.value }))}
+                          className="px-3 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm focus:border-gold-400 focus:outline-none"
+                        >
+                          <option value="">Set result…</option>
+                          <option value="WIN">WIN</option>
+                          <option value="LOSS">LOSS</option>
+                          <option value="PUSH">PUSH</option>
+                          <option value="VOID">VOID (exclude from records)</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={gradingReasons[pick.id] || ''}
+                          onChange={(e) => setGradingReasons((prev) => ({ ...prev, [pick.id]: e.target.value }))}
+                          placeholder="Reason (required, min 3 characters)"
+                          className="flex-1 px-3 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm focus:border-gold-400 focus:outline-none"
+                        />
+                        <button
+                          onClick={() => applyResult(pick)}
+                          disabled={gradingBusyId === pick.id}
+                          className="px-4 py-2 rounded-lg bg-gradient-gold text-ink-950 text-xs font-display font-bold hover:shadow-gold transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                        >
+                          {gradingBusyId === pick.id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                          APPLY
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* History modal */}
+            {historyPick && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={() => setHistoryPick(null)}>
+                <div className="w-full max-w-lg rounded-2xl bg-gradient-card border border-ink-700 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between p-5 border-b border-ink-700">
+                    <div>
+                      <h3 className="font-display font-black text-lg text-white">GRADING HISTORY</h3>
+                      <p className="text-xs text-ink-400 mt-0.5">
+                        @{historyPick.username} — {historyPick.market}: {historyPick.selection}
+                      </p>
+                    </div>
+                    <button onClick={() => setHistoryPick(null)} className="text-ink-400 hover:text-white text-xl leading-none">×</button>
+                  </div>
+                  <div className="p-5 max-h-80 overflow-y-auto scrollbar-thin">
+                    {historyLoading ? (
+                      <div className="py-8 text-center"><Loader2 size={20} className="animate-spin mx-auto text-gold-400" /></div>
+                    ) : historyRows.length === 0 ? (
+                      <p className="text-ink-400 text-sm text-center py-6">No grading events recorded for this pick yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {historyRows.map((row, i) => (
+                          <div key={i} className="p-3 rounded-lg bg-ink-800/50 text-sm">
+                            <div className="flex items-center justify-between">
+                              <span className="text-ink-300">
+                                {row.old_result ? row.old_result.toUpperCase() : '—'}
+                                <span className="text-ink-500 mx-1.5">→</span>
+                                <span className="font-bold text-white">{(row.new_result || '').toUpperCase()}</span>
+                              </span>
+                              <span className="text-xs text-ink-500">{new Date(row.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                            </div>
+                            <div className="text-xs text-ink-400 mt-1">Source: {row.source || '—'}</div>
+                            {row.reason && <div className="text-xs text-ink-300 mt-0.5">Reason: {row.reason}</div>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* CREATOR FUND */}
       {tab === 'creator-fund' && (

@@ -4,7 +4,6 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Pick } from '@/types';
 import { calculateRecord, formatRecord } from '@/lib/utils';
-import { gradePicks } from '@/lib/oddsApi';
 import EditPickModal from '@/components/EditPickModal';
 
 export default function MyPicksPage() {
@@ -19,7 +18,6 @@ export default function MyPicksPage() {
 
   const loadPicks = useCallback(async () => {
     if (!profile) return;
-    await gradePicks();
     const { data } = await supabase
       .from('picks')
       .select('*')
@@ -127,7 +125,8 @@ export default function MyPicksPage() {
         <div className="space-y-2">
           {filteredPicks.map((pick) => {
             const hasUnlocks = unlockedPickIds.has(pick.id);
-            const canEdit = !hasUnlocks && pick.result === 'pending';
+            const gameStarted = pick.game_commence_time ? new Date(pick.game_commence_time).getTime() <= Date.now() : false;
+            const canEdit = !hasUnlocks && !pick.locked && !gameStarted && pick.result === 'pending';
             return (
               <div key={pick.id} className="p-4 rounded-xl bg-gradient-card border border-ink-700 hover:border-gold-400/20 transition-all">
                 <div className="flex items-center justify-between">

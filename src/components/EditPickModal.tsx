@@ -145,7 +145,15 @@ export default function EditPickModal({ pick, game: gameProp, onClose, onSaved }
     setSaving(false);
 
     if (updateError) {
-      setError(updateError.message);
+      if (
+        updateError.message.includes('PICK_IMMUTABLE') ||
+        updateError.message.includes('row-level security') ||
+        updateError.code === '42501'
+      ) {
+        setError('This pick can no longer be edited. Picks lock at game start and stay locked.');
+      } else {
+        setError('Could not save your changes. Please try again.');
+      }
       return;
     }
 
