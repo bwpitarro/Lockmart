@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
 import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
 
-type AdminTab = 'overview' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'refunds' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -13,6 +13,26 @@ interface GradingHistoryRow {
   source: string | null;
   reason: string | null;
   created_at: string;
+}
+
+interface PayoutRequestRow {
+  id: string;
+  creator_id: string;
+  amount: number;
+  status: string;
+  rejection_reason: string | null;
+  stripe_payout_reference: string | null;
+  requested_at: string;
+  completed_at: string | null;
+}
+
+interface PayoutEventRow {
+  id: string;
+  request_id: string;
+  action: string;
+  reason: string | null;
+  created_at: string;
+  actor_username: string | null;
 }
 
 interface GradingRunRow {
@@ -36,6 +56,7 @@ export default function AdminPage() {
   const [states, setStates] = useState<StateEligibility[]>([]);
   const [auditLogs, setAuditLogs] = useState<StateAuditLog[]>([]);
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
+  const [financialReport, setFinancialReport] = useState<Record<string, number> | null>(null);
   const [payoutPreview, setPayoutPreview] = useState<Array<{ user_id: string; username: string; unlocks: number; share: number; perPick: Array<{ pick_id: string; unlocks: number; earnings: number }> }>>([]);
   const [payoutLoading, setPayoutLoading] = useState(false);
   const [payoutResult, setPayoutResult] = useState<string | null>(null);
@@ -49,6 +70,24 @@ export default function AdminPage() {
   const [statEntries, setStatEntries] = useState<Record<string, { value: string; didScore: boolean }>>({});
   const [savingStats, setSavingStats] = useState(false);
   const [statsSaved, setStatsSaved] = useState(false);
+
+  // Payout management state (Phase 4)
+  const [payoutRequests, setPayoutRequests] = useState<PayoutRequestRow[]>([]);
+  const [payoutEvents, setPayoutEvents] = useState<PayoutEventRow[]>([]);
+  const [payoutsLoaded, setPayoutsLoaded] = useState(false);
+  const [payoutsLoading, setPayoutsLoading] = useState(false);
+  const [payoutFilter, setPayoutFilter] = useState<'all' | 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed'>('all');
+  const [payoutCreatorFilter, setPayoutCreatorFilter] = useState('');
+  const [payoutDateFrom, setPayoutDateFrom] = useState('');
+  const [payoutDateTo, setPayoutDateTo] = useState('');
+  const [payoutMinAmount, setPayoutMinAmount] = useState('');
+  const [payoutBusyId, setPayoutBusyId] = useState<string | null>(null);
+  const [payoutRejectId, setPayoutRejectId] = useState<string | null>(null);
+  const [payoutRejectReason, setPayoutRejectReason] = useState('');
+  const [payoutRefId, setPayoutRefId] = useState<string | null>(null);
+  const [payoutRefInput, setPayoutRefInput] = useState('');
+  const [payoutError, setPayoutError] = useState('');
+  const [payoutMessage, setPayoutMessage] = useState<string | null>(null);
 
   // Refund review state
   const [refundCases, setRefundCases] = useState<RefundReviewCase[]>([]);
@@ -92,6 +131,10 @@ export default function AdminPage() {
       setStates((statesRes.data as StateEligibility[]) || []);
       setAuditLogs((auditRes.data as StateAuditLog[]) || []);
       setMemberships((memRes.data as UserMembership[]) || []);
+
+      supabase.rpc('get_admin_financial_report').then(({ data }) => {
+        if (data) setFinancialReport(data as Record<string, number>);
+      });
 
       // Load completed games for player stats tab + grading tab
       const { data: completedGames } = await supabase
@@ -139,6 +182,73 @@ export default function AdminPage() {
     );
   }
 
+  function loadPayouts() {
+    if (payoutsLoading) return;
+    setPayoutsLoading(true);
+    Promise.all([
+      supabase.from('payout_requests').select('*').order('requested_at', { ascending: false }),
+      supabase.from('payout_request_events').select('id, request_id, action, reason, created_at, actor_id').order('created_at', { ascending: false }),
+    ])
+      .then(([reqRes, evRes]) => {
+        setPayoutRequests((reqRes.data as PayoutRequestRow[]) || []);
+        const usernameById = new Map(profiles.map((p) => [p.user_id, p.username]));
+        setPayoutEvents(
+          ((evRes.data as unknown as Array<{ id: string; request_id: string; action: string; reason: string | null; created_at: string; actor_id: string | null }> | null) || []).map((e) => ({
+            id: e.id,
+            request_id: e.request_id,
+            action: e.action,
+            reason: e.reason,
+            created_at: e.created_at,
+            actor_username: e.actor_id ? usernameById.get(e.actor_id) ?? null : null,
+          }))
+        );
+        setPayoutsLoaded(true);
+      })
+      .finally(() => setPayoutsLoading(false));
+  }
+
+  async function payoutAction(requestId: string, action: 'approve' | 'reject' | 'processing' | 'paid' | 'failed', extra?: { reason?: string; reference?: string }) {
+    setPayoutBusyId(requestId);
+    setPayoutError('');
+    setPayoutMessage(null);
+    let error: { message: string } | null = null;
+    if (action === 'paid') {
+      ({ error } = await supabase.rpc('admin_complete_payout', {
+        p_request_id: requestId,
+        p_stripe_reference: extra?.reference || null,
+        p_success: true,
+        p_note: extra?.reason || null,
+      }));
+    } else if (action === 'failed') {
+      ({ error } = await supabase.rpc('admin_complete_payout', {
+        p_request_id: requestId,
+        p_success: false,
+        p_note: extra?.reason || null,
+      }));
+    } else {
+      ({ error } = await supabase.rpc('admin_review_payout', {
+        p_request_id: requestId,
+        p_action: action,
+        p_reason: extra?.reason || null,
+      }));
+    }
+    setPayoutBusyId(null);
+    if (error) {
+      if (error.message.includes('REASON_REQUIRED')) setPayoutError('A reason of at least 3 characters is required to reject a request.');
+      else if (error.message.includes('ALREADY_SETTLED')) setPayoutError('This request was already settled.');
+      else if (error.message.includes('DUPLICATE_REFERENCE')) setPayoutError('That Stripe reference is already used by another payout.');
+      else if (error.message.includes('NOT_AUTHORIZED')) setPayoutError('Admin access required.');
+      else setPayoutError('The action failed. Please refresh and try again.');
+      return;
+    }
+    setPayoutMessage(`Request ${action === 'paid' ? 'marked paid' : action === 'failed' ? 'marked failed (funds released)' : action === 'approve' ? 'approved' : action === 'reject' ? 'rejected (funds released)' : 'marked processing'}.`);
+    setPayoutRejectId(null);
+    setPayoutRejectReason('');
+    setPayoutRefId(null);
+    setPayoutRefInput('');
+    loadPayouts();
+  }
+
   if (!profile?.is_admin) {
     return (
       <div className="p-6 lg:p-8 max-w-4xl mx-auto text-center py-20">
@@ -154,6 +264,7 @@ export default function AdminPage() {
     { key: 'grading', label: 'Grading', icon: ShieldCheck },
     { key: 'creator-fund', label: 'Creator Fund', icon: DollarSign },
     { key: 'financials', label: 'Financials', icon: Wallet },
+    { key: 'payouts', label: 'Payouts', icon: Landmark },
     { key: 'refunds', label: 'Refund Review', icon: RotateCcw },
     { key: 'sharing', label: 'Sharing', icon: Share2 },
     { key: 'states', label: 'States', icon: Map },
@@ -728,6 +839,21 @@ export default function AdminPage() {
 
       {/* FINANCIALS */}
       {tab === 'financials' && (() => {
+        // Ledger-derived figures (source of truth), not estimates
+        const creditSales = purchasesAgg.gross_credit_sales;
+        const stripeFeesActual = purchasesAgg.stripe_fees; // from subscription_period_fees (actual Stripe fee data)
+        const netSubRevenue = purchasesAgg.net_subscription_revenue;
+        const creatorSubAlloc = purchasesAgg.creator_subscription_allocations;
+        const lockmartSubRevenue = purchasesAgg.platform_subscription_revenue;
+        const unlockEarningsTotal = purchasesAgg.unlock_earnings;
+        const fundBalance = purchasesAgg.fund_balance;
+        const fundContributions = purchasesAgg.fund_contributions;
+        const outstandingCreatorLiability = purchasesAgg.outstanding_liability; // available + reserved, unpaid
+        const reservedWithdrawals = purchasesAgg.reserved_withdrawals;
+        const completedPayouts = purchasesAgg.paid_withdrawals;
+        const failedRejectedPayouts = purchasesAgg.failed_or_rejected;
+        const refundTotals = purchasesAgg.refund_totals;
+
         const activeMemberships = memberships.filter((m) => m.status === 'active');
         const monthlyMembers = activeMemberships.filter((m) => m.billing_type === 'monthly');
         const annualMembers = activeMemberships.filter((m) => m.billing_type === 'annual');
@@ -754,9 +880,34 @@ export default function AdminPage() {
 
         return (
           <div className="space-y-4">
+            {/* Ledger reconciliation panel */}
+            <div className="p-6 rounded-xl bg-gradient-card border border-gold-400/30">
+              <h3 className="font-display font-bold text-white mb-1">LEDGER RECONCILIATION</h3>
+              <p className="text-xs text-ink-400 mb-4">
+                Computed directly from the financial ledger and Stripe fee records. Creator earnings are liabilities owed to creators — never LockMart revenue.
+              </p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                <StatBox label="Gross credit sales" value={formatCurrency(creditSales)} />
+                <StatBox label="Stripe fees (actual)" value={formatCurrency(stripeFeesActual)} accent="error" />
+                <StatBox label="Net subscription revenue" value={formatCurrency(netSubRevenue)} />
+                <StatBox label="Creator subscription share (80%)" value={formatCurrency(creatorSubAlloc)} accent="gold" />
+                <StatBox label="LockMart subscription share" value={formatCurrency(lockmartSubRevenue)} />
+                <StatBox label="Pick unlock earnings" value={formatCurrency(unlockEarningsTotal)} accent="gold" />
+                <StatBox label="Creator Fund balance" value={formatCurrency(fundBalance)} />
+                <StatBox label="Fund contributions" value={formatCurrency(fundContributions)} />
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 pt-4 border-t border-ink-700">
+                <StatBox label="Outstanding creator liability" value={formatCurrency(outstandingCreatorLiability)} accent="warning" />
+                <StatBox label="Reserved withdrawals" value={formatCurrency(reservedWithdrawals)} accent="warning" />
+                <StatBox label="Completed payouts" value={formatCurrency(completedPayouts)} accent="success" />
+                <StatBox label="Failed / rejected payouts" value={formatCurrency(failedRejectedPayouts)} accent="error" />
+                <StatBox label="Refund totals" value={formatCurrency(refundTotals)} accent="error" />
+              </div>
+            </div>
+
             {/* Revenue summary */}
             <div className="p-6 rounded-xl bg-gradient-card border border-ink-700">
-              <h3 className="font-display font-bold text-white mb-4">MONTHLY REVENUE SUMMARY</h3>
+              <h3 className="font-display font-bold text-white mb-4">MEMBERSHIP REVENUE SUMMARY</h3>
               <div className="text-5xl font-display font-black text-gradient-gold mb-4">
                 {formatCurrency(totalMonthlyRevenue)}
               </div>
@@ -838,6 +989,281 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+          </div>
+        );
+      })()}
+
+      {/* PAYOUT MANAGEMENT */}
+      {tab === 'payouts' && (() => {
+        if (!payoutsLoaded && !payoutsLoading) {
+          loadPayouts();
+        }
+
+        const usernameFor = (userId: string) => profiles.find((p) => p.user_id === userId)?.username || 'Unknown';
+
+        const filtered = payoutRequests.filter((r) => {
+          if (payoutFilter !== 'all' && r.status !== payoutFilter) return false;
+          if (payoutCreatorFilter.trim()) {
+            const q = payoutCreatorFilter.trim().toLowerCase();
+            const un = usernameFor(r.creator_id).toLowerCase();
+            if (!un.includes(q) && !r.creator_id.toLowerCase().includes(q)) return false;
+          }
+          const d = new Date(r.requested_at);
+          if (payoutDateFrom && d < new Date(payoutDateFrom)) return false;
+          if (payoutDateTo && d > new Date(payoutDateTo + 'T23:59:59')) return false;
+          if (payoutMinAmount && Number(r.amount) < parseFloat(payoutMinAmount)) return false;
+          return true;
+        });
+
+        const counts = {
+          pending: payoutRequests.filter((r) => r.status === 'pending').length,
+          approved: payoutRequests.filter((r) => r.status === 'approved').length,
+          processing: payoutRequests.filter((r) => r.status === 'processing').length,
+          paid: payoutRequests.filter((r) => r.status === 'paid').length,
+          rejected: payoutRequests.filter((r) => r.status === 'rejected').length,
+          failed: payoutRequests.filter((r) => r.status === 'failed').length,
+        };
+        const reservedTotal = payoutRequests
+          .filter((r) => ['pending', 'approved', 'processing'].includes(r.status))
+          .reduce((s, r) => s + Number(r.amount), 0);
+        const paidTotal = payoutRequests.filter((r) => r.status === 'paid').reduce((s, r) => s + Number(r.amount), 0);
+
+        const statusStyle: Record<string, string> = {
+          pending: 'bg-warning-500/20 text-warning-500',
+          approved: 'bg-gold-400/20 text-gold-400',
+          processing: 'bg-warning-500/20 text-warning-500',
+          paid: 'bg-success-500/20 text-success-500',
+          rejected: 'bg-error-500/20 text-error-500',
+          failed: 'bg-error-500/20 text-error-500',
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
+              <StatBox label="Pending" value={String(counts.pending)} accent="warning" />
+              <StatBox label="Approved" value={String(counts.approved)} accent="gold" />
+              <StatBox label="Processing" value={String(counts.processing)} accent="warning" />
+              <StatBox label="Paid" value={String(counts.paid)} accent="success" />
+              <StatBox label="Rejected" value={String(counts.rejected)} />
+              <StatBox label="Failed" value={String(counts.failed)} accent="error" />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <StatBox label="Reserved (outstanding liability)" value={formatCurrency(reservedTotal)} accent="warning" />
+              <StatBox label="Total paid out" value={formatCurrency(paidTotal)} accent="success" />
+            </div>
+
+            {payoutError && (
+              <div className="p-3 rounded-lg bg-error-500/10 border border-error-500/30 text-sm text-error-500">{payoutError}</div>
+            )}
+            {payoutMessage && (
+              <div className="p-3 rounded-lg bg-success-500/10 border border-success-500/30 text-sm text-success-500">{payoutMessage}</div>
+            )}
+
+            {/* Filters */}
+            <div className="p-4 rounded-xl bg-gradient-card border border-ink-700">
+              <div className="flex flex-wrap gap-2 mb-3">
+                {(['all', 'pending', 'approved', 'processing', 'paid', 'rejected', 'failed'] as const).map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setPayoutFilter(s)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                      payoutFilter === s ? 'bg-gradient-gold text-ink-950' : 'bg-ink-800 text-ink-300 hover:text-white'
+                    }`}
+                  >
+                    {s.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                <input
+                  value={payoutCreatorFilter}
+                  onChange={(e) => setPayoutCreatorFilter(e.target.value)}
+                  placeholder="Creator username…"
+                  className="px-3 py-2 rounded-lg bg-ink-900 border border-ink-600 text-white text-xs placeholder:text-ink-500 focus:border-gold-400/60 focus:outline-none"
+                />
+                <input
+                  type="date"
+                  value={payoutDateFrom}
+                  onChange={(e) => setPayoutDateFrom(e.target.value)}
+                  className="px-3 py-2 rounded-lg bg-ink-900 border border-ink-600 text-white text-xs focus:border-gold-400/60 focus:outline-none"
+                />
+                <input
+                  type="date"
+                  value={payoutDateTo}
+                  onChange={(e) => setPayoutDateTo(e.target.value)}
+                  className="px-3 py-2 rounded-lg bg-ink-900 border border-ink-600 text-white text-xs focus:border-gold-400/60 focus:outline-none"
+                />
+                <input
+                  type="number"
+                  value={payoutMinAmount}
+                  onChange={(e) => setPayoutMinAmount(e.target.value)}
+                  placeholder="Min amount…"
+                  className="px-3 py-2 rounded-lg bg-ink-900 border border-ink-600 text-white text-xs placeholder:text-ink-500 focus:border-gold-400/60 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {payoutsLoading && (
+              <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
+                <Loader2 size={24} className="animate-spin mx-auto text-gold-400" />
+              </div>
+            )}
+
+            {!payoutsLoading && filtered.length === 0 && (
+              <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
+                <p className="text-ink-400">No withdrawal requests match.</p>
+              </div>
+            )}
+
+            {filtered.map((r) => {
+              const events = payoutEvents.filter((e) => e.request_id === r.id);
+              const isPending = r.status === 'pending';
+              const isApprovedOrProcessing = r.status === 'approved' || r.status === 'processing';
+              return (
+                <div key={r.id} className="p-4 rounded-xl bg-gradient-card border border-ink-700">
+                  <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                    <div className="flex items-center gap-3">
+                      <span className="font-display font-black text-lg text-white">@{usernameFor(r.creator_id)}</span>
+                      <span className="font-bold text-gold-400">{formatCurrency(Number(r.amount))}</span>
+                      <span className={`text-xs font-bold px-2 py-1 rounded ${statusStyle[r.status] || 'bg-ink-700 text-ink-400'}`}>
+                        {r.status.toUpperCase()}
+                      </span>
+                    </div>
+                    <span className="text-xs text-ink-400">
+                      Requested {new Date(r.requested_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                    </span>
+                  </div>
+
+                  {r.rejection_reason && (
+                    <div className="mb-3 p-2 rounded-lg bg-error-500/10 text-xs text-error-500">
+                      Reason: {r.rejection_reason}
+                    </div>
+                  )}
+                  {r.stripe_payout_reference && (
+                    <div className="mb-3 text-xs text-ink-400 break-all">
+                      Stripe reference: <span className="text-ink-300">{r.stripe_payout_reference}</span>
+                    </div>
+                  )}
+
+                  {(isPending || isApprovedOrProcessing) && (
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      {isPending && (
+                        <button
+                          onClick={() => payoutAction(r.id, 'approve')}
+                          disabled={payoutBusyId === r.id}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all disabled:opacity-50"
+                        >
+                          {payoutBusyId === r.id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                          APPROVE
+                        </button>
+                      )}
+                      {isPending && (
+                        <button
+                          onClick={() => { setPayoutRejectId(r.id); setPayoutRejectReason(''); }}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all"
+                        >
+                          <Ban size={14} /> REJECT
+                        </button>
+                      )}
+                      {isPending && (
+                        <button
+                          onClick={() => payoutAction(r.id, 'processing')}
+                          disabled={payoutBusyId === r.id}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-ink-800 border border-ink-600 text-ink-300 text-xs font-bold hover:border-warning-500/50 transition-all disabled:opacity-50"
+                        >
+                          MARK PROCESSING
+                        </button>
+                      )}
+                      {isApprovedOrProcessing && (
+                        <>
+                          {payoutRefId === r.id ? (
+                            <div className="flex items-center gap-2">
+                              <input
+                                value={payoutRefInput}
+                                onChange={(e) => setPayoutRefInput(e.target.value)}
+                                placeholder="Stripe payout reference (po_…)"
+                                className="px-3 py-2 rounded-lg bg-ink-900 border border-ink-600 text-white text-xs placeholder:text-ink-500 focus:border-gold-400/60 focus:outline-none w-56"
+                              />
+                              <button
+                                onClick={() => payoutAction(r.id, 'paid', { reference: payoutRefInput.trim() || undefined })}
+                                disabled={payoutBusyId === r.id}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all disabled:opacity-50"
+                              >
+                                {payoutBusyId === r.id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                                CONFIRM PAID
+                              </button>
+                              <button
+                                onClick={() => { setPayoutRefId(null); setPayoutRefInput(''); }}
+                                className="text-xs text-ink-400 hover:text-white"
+                              >
+                                cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => { setPayoutRefId(r.id); setPayoutRefInput(''); }}
+                              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all"
+                            >
+                              <Landmark size={14} /> MARK PAID
+                            </button>
+                          )}
+                          <button
+                            onClick={() => payoutAction(r.id, 'failed', { reason: 'Stripe payout failed' })}
+                            disabled={payoutBusyId === r.id}
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all disabled:opacity-50"
+                          >
+                            <XCircle size={14} /> MARK FAILED
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {payoutRejectId === r.id && (
+                    <div className="mb-3 p-3 rounded-lg bg-ink-800 border border-error-500/30">
+                      <label className="block text-xs font-semibold text-ink-300 mb-1.5">Rejection reason (required, sent to the creator)</label>
+                      <textarea
+                        value={payoutRejectReason}
+                        onChange={(e) => setPayoutRejectReason(e.target.value)}
+                        rows={2}
+                        className="w-full px-3 py-2 rounded-lg bg-ink-900 border border-ink-600 text-white text-xs focus:border-error-500/60 focus:outline-none"
+                        placeholder="Explain why this withdrawal is being rejected…"
+                      />
+                      <div className="flex justify-end gap-2 mt-2">
+                        <button onClick={() => setPayoutRejectId(null)} className="px-3 py-1.5 text-xs text-ink-400 hover:text-white">cancel</button>
+                        <button
+                          onClick={() => payoutAction(r.id, 'reject', { reason: payoutRejectReason })}
+                          disabled={payoutBusyId === r.id || payoutRejectReason.trim().length < 3}
+                          className="px-4 py-1.5 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all disabled:opacity-50"
+                        >
+                          CONFIRM REJECTION
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Audit trail */}
+                  {events.length > 0 && (
+                    <details className="text-xs">
+                      <summary className="cursor-pointer text-ink-400 hover:text-white select-none">
+                        Audit trail ({events.length} event{events.length !== 1 ? 's' : ''})
+                      </summary>
+                      <div className="mt-2 space-y-1 pl-3 border-l border-ink-700">
+                        {events.map((e) => (
+                          <div key={e.id} className="text-ink-400">
+                            <span className="text-ink-300 font-semibold">{e.action.replace(/_/g, ' ')}</span>
+                            {' — '}@{e.actor_username || 'system'}
+                            {' · '}
+                            {new Date(e.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                            {e.reason && <span className="text-ink-500"> · {e.reason}</span>}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              );
+            })}
           </div>
         );
       })()}
