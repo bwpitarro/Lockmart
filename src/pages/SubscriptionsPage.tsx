@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CreditCard, Loader2, X, Calendar, DollarSign } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { CreditCard, Loader2, X, Calendar, DollarSign, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatCurrency } from '@/lib/utils';
@@ -8,10 +8,26 @@ import type { CreatorSubscription, Profile } from '@/types';
 
 export default function SubscriptionsPage() {
   const { session, refreshSubscriptions } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [subs, setSubs] = useState<CreatorSubscription[]>([]);
   const [creators, setCreators] = useState<Map<string, Profile>>(new Map());
   const [loading, setLoading] = useState(true);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get('checkout') === 'success') {
+      setNotice({
+        kind: 'success',
+        text: 'Payment received — your subscription activates as soon as Stripe confirms it (usually a few seconds). Refresh if it does not appear shortly.',
+      });
+    } else if (searchParams.get('checkout') === 'cancelled') {
+      setNotice({ kind: 'error', text: 'Checkout was cancelled — you were not charged.' });
+    }
+    if (searchParams.get('checkout')) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     async function loadData() {
@@ -77,6 +93,25 @@ export default function SubscriptionsPage() {
         <h1 className="font-display font-black text-4xl text-white mb-2">MY SUBSCRIPTIONS</h1>
         <p className="text-ink-300">Manage your creator subscriptions. Cancel anytime — access continues until the period ends.</p>
       </div>
+
+      {notice && (
+        <div
+          className={`mb-6 p-4 rounded-xl flex items-start gap-2 ${
+            notice.kind === 'success'
+              ? 'bg-success-500/10 border border-success-500/20'
+              : 'bg-error-500/10 border border-error-500/20'
+          }`}
+        >
+          {notice.kind === 'success' ? (
+            <CheckCircle2 size={20} className="text-success-500 flex-shrink-0" />
+          ) : (
+            <AlertCircle size={20} className="text-error-500 flex-shrink-0" />
+          )}
+          <p className={`text-sm ${notice.kind === 'success' ? 'text-success-500' : 'text-error-500'}`}>
+            {notice.text}
+          </p>
+        </div>
+      )}
 
       {activeSubs.length > 0 && (
         <div className="mb-6 p-4 rounded-xl bg-gradient-card border border-gold-400/20 flex items-center justify-between">

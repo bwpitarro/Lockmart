@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Coins, RefreshCw, AlertCircle, Zap, Infinity as InfinityIcon, TrendingUp } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Check, Coins, RefreshCw, AlertCircle, Zap, Infinity as InfinityIcon, TrendingUp, CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { PickCreditAccount, PickCreditPurchase, CreditBundle } from '@/types';
@@ -27,6 +28,7 @@ const CREATOR_PAYOUT_PER_UNLOCK = 0.50;
 
 export default function MembershipPage() {
   const { profile, creditAccount, refreshCredits } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [account, setAccount] = useState<PickCreditAccount | null>(null);
   const [purchases, setPurchases] = useState<PickCreditPurchase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,6 +37,17 @@ export default function MembershipPage() {
   const [autoRechargeBundle, setAutoRechargeBundle] = useState<string>('10');
   const [message, setMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (searchParams.get('checkout') === 'success') {
+      setMessage('Payment received — your picks will be added to your balance as soon as Stripe confirms it (usually a few seconds). Refresh if they do not appear shortly.');
+    } else if (searchParams.get('checkout') === 'cancelled') {
+      setErrorMessage('Checkout was cancelled — you were not charged.');
+    }
+    if (searchParams.get('checkout')) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     async function loadData() {
@@ -62,36 +75,34 @@ export default function MembershipPage() {
     setErrorMessage('');
 
     try {
-      const { data, error } = await supabase.rpc('purchase_credits', {
-        p_bundle_size: bundle.size,
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/stripe-checkout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ kind: 'credits', bundle_size: bundle.size }),
       });
 
-      if (error) {
-        setErrorMessage('Could not complete the purchase. Please try again.');
+      if (!response.ok) {
+        setErrorMessage('Could not start checkout. Please try again.');
         setPurchasing(false);
         return;
       }
 
-      const newTotal = (data as { credits_remaining?: number })?.credits_remaining;
-      setMessage(`${bundle.size} picks added to your account! You now have ${newTotal ?? bundle.size} picks available.`);
+      const data = await response.json();
+      if (data?.url) {
+        window.location.href = data.url;
+        return;
+      }
 
-      const { data: updatedAcct } = await supabase
-        .from('pick_credit_accounts')
-        .select('*')
-        .eq('user_id', profile.user_id)
-        .maybeSingle();
-      setAccount(updatedAcct as PickCreditAccount | null);
-
-      const { data: updatedPurchases } = await supabase
-        .from('pick_credit_purchases')
-        .select('*')
-        .eq('user_id', profile.user_id)
-        .order('created_at', { ascending: false });
-      setPurchases((updatedPurchases as PickCreditPurchase[]) || []);
-
-      refreshCredits();
+      setErrorMessage('Could not start checkout. Please try again.');
     } catch {
-      setErrorMessage('Something went wrong processing your purchase.');
+      setErrorMessage('Something went wrong starting checkout.');
     }
 
     setPurchasing(false);

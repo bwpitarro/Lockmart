@@ -1,3 +1,12 @@
 [functions.odds-api]
 verify_jwt = true
 entrypoint = "./functions/odds-api/index.ts"
+
+[functions.stripe-checkout]
+verify_jwt = true
+entrypoint = "./functions/stripe-checkout/index.ts"
+
+[functions.stripe-webhook]
+verify_jwt = false
+entrypoint = "./functions/stripe-webhook/index.ts"
+

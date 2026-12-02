@@ -24,26 +24,48 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
     setError('');
 
     try {
-      const { data, error: subError } = await supabase.rpc('create_subscription', {
-        p_creator_id: creator.user_id,
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/stripe-checkout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ kind: 'subscription', creator_id: creator.user_id }),
       });
 
-      if (subError) {
-        if (subError.message.includes('ALREADY_SUBSCRIBED')) {
-          setError('You are already subscribed to this creator.');
-        } else if (subError.message.includes('INVALID_CREATOR')) {
+      if (response.status === 409) {
+        setError('You are already subscribed to this creator.');
+        setLoading(false);
+        return;
+      }
+      if (response.status === 400) {
+        const payload = await response.json().catch(() => null);
+        if (payload?.error === 'INVALID_CREATOR') {
           setError('You cannot subscribe to yourself.');
         } else {
-          setError('Could not subscribe. Please try again.');
+          setError('Could not start checkout. Please try again.');
         }
         setLoading(false);
         return;
       }
 
-      if (data?.ok) {
-        await refreshSubscriptions();
-        onSubscribed();
+      if (!response.ok) {
+        setError('Could not start checkout. Please try again.');
+        setLoading(false);
+        return;
       }
+
+      const data = await response.json();
+      if (data?.url) {
+        window.location.href = data.url;
+        return;
+      }
+
+      setError('Could not start checkout. Please try again.');
     } catch {
       setError('Something went wrong.');
     } finally {
@@ -136,7 +158,7 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
           </button>
 
           <p className="mt-3 text-center text-xs text-ink-500">
-            Test mode — no payment required. Stripe integration coming soon.
+            Secure payment handled by Stripe. Your subscription activates as soon as payment is confirmed.
           </p>
         </div>
       </div>
