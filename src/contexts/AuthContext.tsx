@@ -191,11 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: profileError.message };
       }
 
-      await supabase.from('pick_credit_accounts').upsert({
-        user_id: data.user.id,
-        credits_remaining: 3,
-        auto_recharge_enabled: false,
-      });
+      await supabase.rpc('grant_signup_credits');
 
     }
 

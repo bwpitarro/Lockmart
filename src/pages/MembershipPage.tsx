@@ -62,46 +62,18 @@ export default function MembershipPage() {
     setErrorMessage('');
 
     try {
-      const { data: existing } = await supabase
-        .from('pick_credit_accounts')
-        .select('*')
-        .eq('user_id', profile.user_id)
-        .maybeSingle();
+      const { data, error } = await supabase.rpc('purchase_credits', {
+        p_bundle_size: bundle.size,
+      });
 
-      const currentCredits = (existing as PickCreditAccount | null)?.credits_remaining ?? 0;
-
-      const { error: acctError } = await supabase
-        .from('pick_credit_accounts')
-        .upsert({
-          user_id: profile.user_id,
-          credits_remaining: currentCredits + bundle.size,
-          auto_recharge_enabled: autoRecharge,
-          auto_recharge_bundle: autoRechargeBundle,
-        });
-
-      if (acctError) {
-        setErrorMessage(acctError.message);
+      if (error) {
+        setErrorMessage('Could not complete the purchase. Please try again.');
         setPurchasing(false);
         return;
       }
 
-      const { error: purError } = await supabase
-        .from('pick_credit_purchases')
-        .insert({
-          user_id: profile.user_id,
-          bundle_size: bundle.size,
-          amount_paid: bundle.price,
-          creator_fund_amount: bundle.creatorFundContribution,
-          status: 'completed',
-        });
-
-      if (purError) {
-        setErrorMessage(purError.message);
-        setPurchasing(false);
-        return;
-      }
-
-      setMessage(`${bundle.size} picks added to your account! You now have ${currentCredits + bundle.size} picks available.`);
+      const newTotal = (data as { credits_remaining?: number })?.credits_remaining;
+      setMessage(`${bundle.size} picks added to your account! You now have ${newTotal ?? bundle.size} picks available.`);
 
       const { data: updatedAcct } = await supabase
         .from('pick_credit_accounts')

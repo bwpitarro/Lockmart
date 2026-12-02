@@ -25,6 +25,7 @@ export default function FollowingPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [unlockedPickIds, setUnlockedPickIds] = useState<Set<string>>(new Set());
   const [unlockedParlayIds, setUnlockedParlayIds] = useState<Set<string>>(new Set());
+  const [unlockError, setUnlockError] = useState('');
   const [unlockingPickId, setUnlockingPickId] = useState<string | null>(null);
 
   // User search state
@@ -180,24 +181,25 @@ export default function FollowingPage() {
 
   const canUnlock = !!creditAccount && creditAccount.credits_remaining > 0;
 
-  async function handleUnlockPick(itemId: string, itemType: 'pick' | 'parlay') {
+  async function handleUnlockPick(itemId: string, itemType: 'pick' | 'parlay' = 'pick') {
     if (!session || !canUnlock || !creditAccount) return;
     setUnlockingPickId(itemId);
-    const insertPayload = itemType === 'parlay'
-      ? { user_id: session.user.id, pick_id: null, parlay_id: itemId, credits_used: 1, creator_payout: 0.50 }
-      : { user_id: session.user.id, pick_id: itemId, credits_used: 1, creator_payout: 0.50 };
-    const { error } = await supabase.from('unlocked_picks').insert(insertPayload);
-    if (!error) {
+    const { data, error } = await supabase.rpc('unlock_pick',
+      itemType === 'parlay'
+        ? { p_parlay_id: itemId }
+        : { p_pick_id: itemId }
+    );
+    if (!error && data?.ok) {
       if (itemType === 'parlay') {
         setUnlockedParlayIds((prev) => new Set(prev).add(itemId));
       } else {
         setUnlockedPickIds((prev) => new Set(prev).add(itemId));
       }
-      await supabase
-        .from('pick_credit_accounts')
-        .update({ credits_remaining: creditAccount.credits_remaining - 1 })
-        .eq('user_id', session.user.id);
       refreshCredits();
+    } else if (error?.message?.includes('INSUFFICIENT_CREDITS')) {
+      setUnlockError('You need a pick credit to unlock this.');
+    } else if (error) {
+      setUnlockError('Could not unlock this. Please try again.');
     }
     setUnlockingPickId(null);
   }
@@ -213,6 +215,12 @@ export default function FollowingPage() {
           Recent picks from the {followingCount} {followingCount === 1 ? 'handicapper' : 'handicappers'} you follow.
         </p>
       </div>
+
+      {unlockError && (
+        <div className="mb-6 p-4 rounded-xl bg-error-500/10 border border-error-500/20">
+          <p className="text-sm text-error-500">{unlockError}</p>
+        </div>
+      )}
 
       {/* Find users to follow */}
       <div className="mb-8 p-5 rounded-2xl bg-gradient-card border border-ink-700">

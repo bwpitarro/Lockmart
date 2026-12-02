@@ -90,6 +90,7 @@ export default function GameDetailPage() {
   const [editingPick, setEditingPick] = useState<Pick | null>(null);
   const [unlockingPickId, setUnlockingPickId] = useState<string | null>(null);
   const [alreadyUnlockedId, setAlreadyUnlockedId] = useState<string | null>(null);
+  const [unlockError, setUnlockError] = useState('');
   const [unlockedGamePicks, setUnlockedGamePicks] = useState<Pick[]>([]);
   const [pickUnits, setPickUnits] = useState(1);
 
@@ -475,51 +476,20 @@ export default function GameDetailPage() {
 
   const canUnlock = !!creditAccount && creditAccount.credits_remaining > 0;
 
-  async function handleUnlockPick(pickId: string, pickUserId: string) {
-    if (!session || !canUnlock || !creditAccount) return;
+  async function handleUnlockPick(pickId: string, _pickUserId: string) {
+    if (!session) return;
     setUnlockingPickId(pickId);
 
-    const CREATOR_PAYOUT = 0.50;
+    const { data, error } = await supabase.rpc('unlock_pick', { p_pick_id: pickId });
 
-    const { error } = await supabase.from('unlocked_picks').insert({
-      user_id: session.user.id,
-      pick_id: pickId,
-      credits_used: 1,
-      creator_payout: CREATOR_PAYOUT,
-    });
-
-    if (!error) {
+    if (!error && data?.ok) {
       setUnlockedPickIds((prev) => {
         const next = new Map(prev);
         next.set(pickId, (next.get(pickId) || 0) + 1);
         return next;
       });
-
-      await supabase
-        .from('pick_credit_accounts')
-        .update({ credits_remaining: creditAccount.credits_remaining - 1 })
-        .eq('user_id', session.user.id);
-
-      if (pickUserId !== session.user.id) {
-        await supabase.from('creator_earnings').insert({
-          user_id: pickUserId,
-          pick_id: pickId,
-          unlocks_count: 1,
-          earnings: CREATOR_PAYOUT,
-          transaction_id: `unlock_${Date.now()}`,
-        });
-
-        await supabase.from('transactions').insert({
-          user_id: pickUserId,
-          transaction_id: `creator_earning_${Date.now()}`,
-          amount: CREATOR_PAYOUT,
-          source: 'creator_fund_unlock',
-          status: 'available',
-        });
-      }
-
       refreshCredits();
-    } else if (error.code === '23505') {
+    } else if (error?.message?.includes('ALREADY_UNLOCKED') || error?.code === '23505') {
       setUnlockedPickIds((prev) => {
         const next = new Map(prev);
         if (!next.has(pickId)) next.set(pickId, 1);
@@ -527,6 +497,10 @@ export default function GameDetailPage() {
       });
       setAlreadyUnlockedId(pickId);
       setTimeout(() => setAlreadyUnlockedId(null), 3000);
+    } else if (error?.message?.includes('INSUFFICIENT_CREDITS')) {
+      setUnlockError('You need a pick credit to unlock this pick.');
+    } else if (error) {
+      setUnlockError('Could not unlock this pick. Please try again.');
     }
     setUnlockingPickId(null);
   }
@@ -1108,6 +1082,12 @@ export default function GameDetailPage() {
           </div>
         )}
       </div>
+
+      {unlockError && (
+        <div className="mt-4 p-3 rounded-xl bg-error-500/10 border border-error-500/20">
+          <p className="text-sm text-error-500">{unlockError}</p>
+        </div>
+      )}
 
       {showShare && successPick && (
         <ShareModal pick={successPick} game={game} onClose={() => setShowShare(false)} />

@@ -334,35 +334,24 @@ export default function AdminPage() {
                     setPayoutLoading(true);
                     setPayoutResult(null);
                     try {
-                      for (const p of payoutPreview) {
-                        if (!p.user_id || p.share <= 0) continue;
-                        for (const pp of p.perPick) {
-                          await supabase.from('creator_earnings').insert({
-                            user_id: p.user_id,
-                            username: p.username,
-                            pick_id: pp.pick_id,
-                            unlocks_count: pp.unlocks,
-                            earnings: pp.earnings,
-                            transaction_id: `test-payout-${Date.now()}-${pp.pick_id}`,
-                          });
-                        }
-                        await supabase.from('transactions').insert({
-                          user_id: p.user_id,
-                          transaction_id: `test-payout-tx-${Date.now()}-${p.username}`,
-                          amount: p.share,
-                          source: 'creator_fund_payout',
-                          status: 'available',
-                        });
+                      const { data, error } = await supabase.rpc('commit_fund_payout');
+                      if (error || !data?.ok) {
+                        setPayoutResult(
+                          error?.message?.includes('FUND_EMPTY')
+                            ? 'Payout failed: the Creator Fund balance is $0.'
+                            : error?.message?.includes('NO_UNLOCKS')
+                              ? 'Payout failed: no eligible unlocks yet.'
+                              : error?.message?.includes('NOT_AUTHORIZED')
+                                ? 'Payout failed: admin access required.'
+                                : 'Payout failed. Please try again.'
+                        );
+                      } else {
+                        setCreatorFund((prev) => prev ? { ...prev, total_balance: 0 } : prev);
+                        setPayoutResult(`Payout complete! ${data.creators_paid} creators paid. Fund reset to $0. Check each creator's wallet to verify amounts.`);
+                        setPayoutPreview([]);
                       }
-                      await supabase.from('creator_fund').update({
-                        total_balance: 0,
-                        updated_at: new Date().toISOString(),
-                      }).not('id', 'is', null);
-                      setCreatorFund((prev) => prev ? { ...prev, total_balance: 0 } : prev);
-                      setPayoutResult(`Payout complete! ${payoutPreview.length} creators paid. Fund reset to $0. Check each creator's wallet to verify amounts.`);
-                      setPayoutPreview([]);
                     } catch {
-                      setPayoutResult('Payout failed. Check the database connection and try again.');
+                      setPayoutResult('Payout failed. Please try again.');
                     }
                     setPayoutLoading(false);
                   }}
@@ -370,7 +359,7 @@ export default function AdminPage() {
                   className="w-full py-3 rounded-xl bg-gradient-gold text-ink-950 font-display font-bold hover:shadow-gold transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {payoutLoading ? <Loader2 size={16} className="animate-spin" /> : <DollarSign size={16} />}
-                  COMMIT TEST PAYOUT
+                  COMMIT PAYOUT
                 </button>
               </>
             )}

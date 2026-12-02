@@ -28,6 +28,7 @@ export default function ProfilePage() {
   const [unlockedParlayIds, setUnlockedParlayIds] = useState<Set<string>>(new Set());
   const [unlockingPickId, setUnlockingPickId] = useState<string | null>(null);
   const [alreadyUnlockedId, setAlreadyUnlockedId] = useState<string | null>(null);
+  const [unlockError, setUnlockError] = useState('');
   const [showSubscribe, setShowSubscribe] = useState(false);
   const [editingCreator, setEditingCreator] = useState(false);
   const [editPrice, setEditPrice] = useState('');
@@ -178,11 +179,13 @@ export default function ProfilePage() {
   async function handleUnlockPick(itemId: string, itemType: 'pick' | 'parlay') {
     if (!myProfile || !canUnlock || !creditAccount) return;
     setUnlockingPickId(itemId);
-    const insertPayload = itemType === 'parlay'
-      ? { user_id: myProfile.user_id, pick_id: null, parlay_id: itemId, credits_used: 1, creator_payout: 0.50 }
-      : { user_id: myProfile.user_id, pick_id: itemId, credits_used: 1, creator_payout: 0.50 };
-    const { error } = await supabase.from('unlocked_picks').insert(insertPayload);
-    if (!error) {
+    setUnlockError('');
+    const { data, error } = await supabase.rpc('unlock_pick',
+      itemType === 'parlay'
+        ? { p_parlay_id: itemId }
+        : { p_pick_id: itemId }
+    );
+    if (!error && data?.ok) {
       if (itemType === 'parlay') {
         setUnlockedParlayIds((prev) => new Set(prev).add(itemId));
       } else {
@@ -192,12 +195,8 @@ export default function ProfilePage() {
           return next;
         });
       }
-      await supabase
-        .from('pick_credit_accounts')
-        .update({ credits_remaining: creditAccount.credits_remaining - 1 })
-        .eq('user_id', myProfile.user_id);
       refreshCredits();
-    } else if (error.code === '23505') {
+    } else if (error?.message?.includes('ALREADY_UNLOCKED') || error?.code === '23505') {
       if (itemType === 'parlay') {
         setUnlockedParlayIds((prev) => new Set(prev).add(itemId));
       } else {
@@ -209,6 +208,12 @@ export default function ProfilePage() {
       }
       setAlreadyUnlockedId(itemId);
       setTimeout(() => setAlreadyUnlockedId(null), 3000);
+    } else if (error) {
+      setUnlockError(
+        error.message.includes('INSUFFICIENT_CREDITS')
+          ? 'You need a pick credit to unlock this.'
+          : 'Could not unlock this. Please try again.'
+      );
     }
     setUnlockingPickId(null);
   }
@@ -401,6 +406,9 @@ export default function ProfilePage() {
             <p className="text-ink-300 mb-2">{profile.bio || 'No bio yet.'}</p>
             {uploadError && (
               <p className="text-sm text-error-500 mb-2">{uploadError}</p>
+            )}
+            {unlockError && (
+              <p className="text-sm text-error-500 mb-2">{unlockError}</p>
             )}
             {isOwnProfile && (
               <p className="text-xs text-ink-500 mb-3">Click the camera icon to upload a profile photo (JPG, PNG, WebP, or GIF, max 2MB).</p>

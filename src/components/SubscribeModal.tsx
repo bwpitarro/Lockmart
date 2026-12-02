@@ -17,8 +17,6 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
   const [error, setError] = useState('');
 
   const price = Number(creator.subscription_price);
-  const creatorPayout = price * 0.8;
-  const platformFee = price * 0.2;
 
   async function handleSubscribe() {
     if (!session) return;
@@ -26,52 +24,28 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
     setError('');
 
     try {
-      const now = new Date();
-      const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-      const { data: sub, error: subError } = await supabase
-        .from('creator_subscriptions')
-        .insert({
-          subscriber_id: session.user.id,
-          creator_id: creator.user_id,
-          monthly_price: price,
-          creator_payout: creatorPayout,
-          platform_fee: platformFee,
-          status: 'active',
-          billing_cycle: 'monthly',
-          current_period_start: now.toISOString(),
-          current_period_end: periodEnd.toISOString(),
-          payment_status: 'current',
-        })
-        .select('*')
-        .maybeSingle();
+      const { data, error: subError } = await supabase.rpc('create_subscription', {
+        p_creator_id: creator.user_id,
+      });
 
       if (subError) {
-        if (subError.code === '23505') {
+        if (subError.message.includes('ALREADY_SUBSCRIBED')) {
           setError('You are already subscribed to this creator.');
+        } else if (subError.message.includes('INVALID_CREATOR')) {
+          setError('You cannot subscribe to yourself.');
         } else {
-          setError(subError.message);
+          setError('Could not subscribe. Please try again.');
         }
         setLoading(false);
         return;
       }
 
-      if (sub) {
-        await supabase.from('creator_payouts').insert({
-          creator_id: creator.user_id,
-          subscription_id: (sub as { id: string }).id,
-          subscriber_id: session.user.id,
-          amount: creatorPayout,
-          status: 'available',
-          period_start: now.toISOString(),
-          period_end: periodEnd.toISOString(),
-        });
+      if (data?.ok) {
+        await refreshSubscriptions();
+        onSubscribed();
       }
-
-      await refreshSubscriptions();
-      onSubscribed();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } catch {
+      setError('Something went wrong.');
     } finally {
       setLoading(false);
     }

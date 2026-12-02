@@ -15,6 +15,7 @@ export default function PickSharePage() {
   const [userPicks, setUserPicks] = useState<Pick[]>([]);
   const [loading, setLoading] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
   const [unlockCount, setUnlockCount] = useState(0);
 
   useEffect(() => {
@@ -64,19 +65,18 @@ export default function PickSharePage() {
 
   async function handleUnlock() {
     if (!session || !pick || !canUnlock || !creditAccount) return;
-    const { error } = await supabase.from('unlocked_picks').insert({
-      user_id: session.user.id,
-      pick_id: pick.id,
-      credits_used: 1,
-      creator_payout: 0.50,
-    });
-    if (!error) {
+    const { data, error } = await supabase.rpc('unlock_pick', { p_pick_id: pick.id });
+    if (!error && data?.ok) {
       setUnlocked(true);
-      await supabase
-        .from('pick_credit_accounts')
-        .update({ credits_remaining: creditAccount.credits_remaining - 1 })
-        .eq('user_id', session.user.id);
       refreshCredits();
+    } else if (error?.message?.includes('ALREADY_UNLOCKED')) {
+      setUnlocked(true);
+    } else if (error) {
+      setUnlockError(
+        error.message.includes('INSUFFICIENT_CREDITS')
+          ? 'You need a pick credit to unlock this pick.'
+          : 'Could not unlock this pick. Please try again.'
+      );
     }
   }
 
@@ -239,6 +239,12 @@ export default function PickSharePage() {
           >
             OUT OF CREDITS — BUY MORE PICKS
           </Link>
+        )}
+
+        {unlockError && (
+          <div className="mt-3 p-3 rounded-xl bg-error-500/10 border border-error-500/20 text-center">
+            <p className="text-sm text-error-500">{unlockError}</p>
+          </div>
         )}
 
         {/* Disclaimer */}

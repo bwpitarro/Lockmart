@@ -45,13 +45,9 @@ export default function SubscriptionsPage() {
     if (!session || cancelingId) return;
     setCancelingId(sub.id);
 
-    const { error } = await supabase
-      .from('creator_subscriptions')
-      .update({
-        status: 'canceled',
-        canceled_at: new Date().toISOString(),
-      })
-      .eq('id', sub.id);
+    const { error } = await supabase.rpc('cancel_subscription', {
+      p_subscription_id: sub.id,
+    });
 
     if (!error) {
       setSubs((prev) => prev.map((s) => (s.id === sub.id ? { ...s, status: 'canceled' } : s)));
