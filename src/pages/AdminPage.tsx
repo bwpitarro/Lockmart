@@ -15,6 +15,17 @@ interface GradingHistoryRow {
   created_at: string;
 }
 
+interface GradingRunRow {
+  run_id: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  trigger_source: string;
+  graded_count: number;
+  pending_count: number;
+  error_message: string | null;
+}
+
 export default function AdminPage() {
   const { profile } = useAuth();
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -58,6 +69,10 @@ export default function AdminPage() {
   const [historyRows, setHistoryRows] = useState<GradingHistoryRow[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
+  // Scheduler health state (Phase 3.1)
+  const [gradingRuns, setGradingRuns] = useState<GradingRunRow[]>([]);
+  const [awaitingGames, setAwaitingGames] = useState<Array<{ game: Game; pending: number }>>([]);
+
   useEffect(() => {
     async function loadData() {
       const [profilesRes, picksRes, fundRes, flagsRes, statesRes, auditRes, memRes] = await Promise.all([
@@ -86,6 +101,29 @@ export default function AdminPage() {
         .limit(100);
       setStatsGames((completedGames as Game[]) || []);
       setGradingGames((completedGames as Game[]) || []);
+
+      // Scheduler runs + completed games still holding pending picks
+      const runsRes = await supabase
+        .from('grading_runs')
+        .select('*')
+        .order('started_at', { ascending: false })
+        .limit(10);
+      setGradingRuns((runsRes.data as GradingRunRow[]) || []);
+
+      const { data: pendingByGame } = await supabase
+        .from('picks')
+        .select('game_id')
+        .eq('result', 'pending');
+      const pendingCounts = new Map<string, number>();
+      for (const row of (pendingByGame as Array<{ game_id: string }>) || []) {
+        if (row.game_id) pendingCounts.set(row.game_id, (pendingCounts.get(row.game_id) || 0) + 1);
+      }
+      const awaiting: Array<{ game: Game; pending: number }> = [];
+      for (const g of (completedGames as Game[]) || []) {
+        const n = pendingCounts.get(g.id) || 0;
+        if (n > 0) awaiting.push({ game: g, pending: n });
+      }
+      setAwaitingGames(awaiting);
 
       setLoading(false);
     }
@@ -323,6 +361,62 @@ export default function AdminPage() {
                 screen only to review pending picks on finished games or to correct a wrong result. Every change requires a
                 written reason and is permanently recorded in the grading history.
               </p>
+            </div>
+
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-2">AUTOMATED GRADING RUNS</h3>
+              <p className="text-sm text-ink-400 mb-3">
+                The server runs grading automatically every 5 minutes. Each run is logged here — status, how many picks
+                were graded, and any errors. Picks stay pending when results are missing; the next run retries safely.
+              </p>
+              {gradingRuns.length === 0 ? (
+                <p className="text-sm text-ink-500">No grading runs recorded yet.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto scrollbar-thin">
+                  {gradingRuns.map((r) => (
+                    <div key={r.run_id} className="flex items-center justify-between p-2.5 rounded-lg bg-ink-800/50 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className={`font-bold px-2 py-0.5 rounded ${
+                          r.status === 'success' ? 'bg-success-500/20 text-success-500' :
+                          r.status === 'error' ? 'bg-error-500/20 text-error-500' :
+                          'bg-warning-500/20 text-warning-500'
+                        }`}>{r.status.toUpperCase()}</span>
+                        <span className="text-ink-400">{r.trigger_source}</span>
+                        <span className="text-ink-500">{new Date(r.started_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-gold-400 font-bold">{r.graded_count} graded</span>
+                        <span className="text-ink-400">{r.pending_count} pending</span>
+                        {r.error_message && <span className="text-error-500" title={r.error_message}>⚠ error</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <h3 className="font-display font-bold text-white mb-2">COMPLETED GAMES WITH PENDING PICKS</h3>
+              <p className="text-sm text-ink-400 mb-3">
+                These games are finished but picks are still pending — usually because final results are not yet
+                available from the data provider. Grading retries automatically; use the corrections panel below if a
+                result never arrives.
+              </p>
+              {awaitingGames.length === 0 ? (
+                <p className="text-sm text-success-500">Nothing waiting — every completed game is fully graded.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto scrollbar-thin">
+                  {awaitingGames.map(({ game, pending }) => (
+                    <div key={game.id} className="flex items-center justify-between p-2.5 rounded-lg bg-ink-800/50 text-xs">
+                      <span className="text-white font-semibold">
+                        {game.sport_name}: {game.away_team} vs {game.home_team}
+                        <span className="text-ink-500 ml-2">{game.game_date}</span>
+                      </span>
+                      <span className="text-warning-500 font-bold">{pending} pending</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="mb-2">

@@ -236,6 +236,19 @@ function getSupabaseClient() {
   return createClient(url, serviceKey);
 }
 
+// Verify the scheduler's shared secret (stored server-side in the database;
+// never exposed to the frontend). The platform requires the Authorization
+// header to carry a valid JWT, so the scheduler sends its secret in the
+// dedicated x-grading-secret header instead.
+async function isAuthorizedGrader(sb: NonNullable<ReturnType<typeof getSupabaseClient>>, req: Request): Promise<boolean> {
+  const token = (req.headers.get("x-grading-secret") || "").trim();
+  if (!token) return false;
+  const envSecret = Deno.env.get("GRADING_SECRET");
+  if (envSecret && token === envSecret) return true;
+  const { data, error } = await sb.rpc("verify_grading_secret", { p_secret: token });
+  return !error && data === true;
+}
+
 // Grade a pick exactly once: the update only lands while the row is still
 // 'pending', and every actual grade writes an auditable history row.
 async function recordGrade(
@@ -899,12 +912,45 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      // Scheduler/auth checks: a cron run must carry the shared secret.
+      // Logged-in users (existing app behavior) may also trigger grading,
+      // but cron runs are the only fully automated path.
+      const runIdFromHeader = req.headers.get("x-grading-run-id");
+      const isCronRun = !!runIdFromHeader;
+      if (isCronRun) {
+        const authorized = await isAuthorizedGrader(sb, req);
+        if (!authorized) {
+          return new Response(
+            JSON.stringify({ error: "Unauthorized grading run" }),
+            { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+      }
+
+      const runId = runIdFromHeader || `manual_${Date.now()}`;
+      const { data: claimed, error: claimError } = await sb.rpc("claim_grading_run", { p_run_id: runId, p_source: isCronRun ? "cron" : "user" });
+      if (claimError || !claimed) {
+        return new Response(
+          JSON.stringify({ graded: 0, skipped: true, reason: claimError ? "claim_failed" : "another run active" }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      try {
+
       const { data: pendingPicks } = await sb
         .from("picks")
         .select("id, event_id, market, selection, line, game_id, sport_key")
         .eq("result", "pending");
 
       if (!pendingPicks || pendingPicks.length === 0) {
+        await sb.rpc("finish_grading_run", {
+          p_run_id: runId,
+          p_status: "success",
+          p_graded: 0,
+          p_pending: 0,
+          p_details: JSON.stringify({ note: "no pending picks" }),
+        });
         return new Response(
           JSON.stringify({ graded: 0, message: "No pending picks to grade" }),
           { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -1373,10 +1419,29 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      await sb.rpc("finish_grading_run", {
+        p_run_id: runId,
+        p_status: "success",
+        p_graded: graded,
+        p_pending: pendingPicks.length - graded,
+      });
+
       return new Response(
         JSON.stringify({ graded, totalPending: pendingPicks.length }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+      } catch (gradeErr) {
+        const msg = gradeErr instanceof Error ? gradeErr.message : String(gradeErr);
+        await sb.rpc("finish_grading_run", {
+          p_run_id: runId,
+          p_status: "error",
+          p_error: msg.slice(0, 1000),
+        });
+        return new Response(
+          JSON.stringify({ error: msg, graded: 0 }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
     // --- Normal games mode ---

@@ -8,7 +8,6 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Pick, Transaction, Parlay, PickCreditAccount } from '@/types';
 import { calculateRecord, formatRecord, formatWinPct, formatCurrency, buildLeaderboard, calculateUnits, formatUnits } from '@/lib/utils';
-import { gradePicks } from '@/lib/oddsApi';
 
 interface DashboardCard {
   to: string;
