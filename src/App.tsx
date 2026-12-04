@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { type ReactNode } from 'react';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/lib/supabase';
+import type { NotificationPreferences } from '@/types';
 import { ParlayProvider } from '@/contexts/ParlayContext';
 import AppLayout from '@/components/AppLayout';
 import PublicLayout from '@/components/PublicLayout';
@@ -21,6 +23,7 @@ import MembershipPage from '@/pages/MembershipPage';
 import SubscriptionsPage from '@/pages/SubscriptionsPage';
 import AdminPage from '@/pages/AdminPage';
 import PickSharePage from '@/pages/PickSharePage';
+import CreatorSharePage from '@/pages/CreatorSharePage';
 import DashboardPage from '@/pages/DashboardPage';
 import FollowingPage from '@/pages/FollowingPage';
 
@@ -53,6 +56,26 @@ function PublicRoute({ children }: { children: ReactNode }) {
 
 function SettingsPage() {
   const { profile, signOut } = useAuth();
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+
+  useEffect(() => {
+    async function loadPrefs() {
+      const { data } = await supabase
+        .from('notification_preferences')
+        .select('*')
+        .maybeSingle();
+      setPrefs((data as NotificationPreferences) || null);
+    }
+    loadPrefs();
+  }, []);
+
+  async function setPref(key: keyof NotificationPreferences, value: boolean) {
+    setPrefs((p) => (p ? { ...p, [key]: value } : p));
+    await supabase
+      .from('notification_preferences')
+      .upsert({ user_id: profile?.user_id, [key]: value });
+  }
+
   return (
     <div className="p-6 lg:p-8 max-w-3xl mx-auto">
         <h1 className="font-display font-black text-4xl text-white mb-2">SETTINGS</h1>
@@ -76,6 +99,32 @@ function SettingsPage() {
             <div className="font-semibold text-white">Wallet & Payouts</div>
             <p className="text-sm text-ink-400">Track earnings and manage withdrawal requests.</p>
           </Link>
+          {prefs && (
+            <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+              <div className="font-semibold text-white mb-3">Notifications</div>
+              <div className="space-y-2.5">
+                {([
+                  ['notify_unlocks', 'Pick unlocks (creators)'],
+                  ['notify_subscribers', 'New subscribers (creators)'],
+                  ['notify_renewals', 'Subscription renewals'],
+                  ['notify_cancellations', 'Subscription cancellations'],
+                  ['notify_earnings', 'New earnings'],
+                  ['notify_weekly_summary', 'Weekly performance summary'],
+                  ['notify_milestones', 'Milestones'],
+                ] as [keyof NotificationPreferences, string][]).map(([key, label]) => (
+                  <label key={key} className="flex items-center justify-between cursor-pointer group">
+                    <span className="text-sm text-ink-300 group-hover:text-white transition-colors">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(prefs[key])}
+                      onChange={(e) => setPref(key, e.target.checked)}
+                      className="w-5 h-5 rounded accent-gold-400"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <button
             onClick={() => signOut()}
             className="w-full p-5 rounded-xl bg-ink-800 border border-ink-700 text-left hover:border-error-500/40 transition-all"
@@ -138,6 +187,7 @@ function AppRoutes() {
       <Route path="/signin" element={<PublicRoute><SignInPage /></PublicRoute>} />
       <Route path="/reset-password" element={<PublicRoute><ResetPasswordPage /></PublicRoute>} />
       <Route path="/pick/:pickId" element={<PickSharePage />} />
+      <Route path="/c/:slug" element={<CreatorSharePage />} />
 
       {/* Protected routes */}
       <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />

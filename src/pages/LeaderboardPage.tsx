@@ -1,21 +1,30 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Flame, Search } from 'lucide-react';
+import { Trophy, Flame, Search, Filter } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import type { Pick } from '@/types';
-import { buildLeaderboard, formatRecord, formatWinPct, formatUnits } from '@/lib/utils';
+import type { Pick, Profile } from '@/types';
+import { buildLeaderboard, formatRecord, formatWinPct, formatUnits, formatCurrency } from '@/lib/utils';
 
 export default function LeaderboardPage() {
   const [picks, setPicks] = useState<Pick[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [sportFilter, setSportFilter] = useState('all');
   const [seasonFilter, setSeasonFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [winPctFilter, setWinPctFilter] = useState('all');
+  const [gradedFilter, setGradedFilter] = useState('all');
+  const [pricingFilter, setPricingFilter] = useState('all');
+  const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
     async function loadPicks() {
-      const { data } = await supabase.from('picks').select('*');
-      setPicks((data as Pick[]) || []);
+      const [picksRes, profilesRes] = await Promise.all([
+        supabase.from('picks').select('*'),
+        supabase.from('profiles').select('user_id, username, is_creator_enabled, subscription_price'),
+      ]);
+      setPicks((picksRes.data as Pick[]) || []);
+      setProfiles((profilesRes.data as Profile[]) || []);
       setLoading(false);
     }
     loadPicks();
@@ -27,9 +36,35 @@ export default function LeaderboardPage() {
     return true;
   });
 
-  const leaderboard = buildLeaderboard(filtered).filter((entry) =>
-    entry.username.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const profileByUsername = new Map(profiles.map((p) => [p.username, p]));
+
+  const leaderboard = buildLeaderboard(filtered)
+    .filter((entry) => entry.username.toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter((entry) => {
+      if (winPctFilter === 'all') return true;
+      const min = Number(winPctFilter);
+      return entry.winPercentage >= min && entry.total >= 5;
+    })
+    .filter((entry) => {
+      if (gradedFilter === 'all') return true;
+      if (gradedFilter === 'creators') {
+        const p = profileByUsername.get(entry.username);
+        return !!p?.is_creator_enabled;
+      }
+      if (gradedFilter === '25plus') return entry.total >= 25;
+      if (gradedFilter === '50plus') return entry.total >= 50;
+      return true;
+    })
+    .filter((entry) => {
+      if (pricingFilter === 'all') return true;
+      const p = profileByUsername.get(entry.username);
+      if (!p?.is_creator_enabled) return false;
+      const price = Number(p.subscription_price);
+      if (pricingFilter === 'under10') return price < 10;
+      if (pricingFilter === '10to20') return price >= 10 && price <= 20;
+      if (pricingFilter === 'over20') return price > 20;
+      return true;
+    });
   const seasons = [...new Set(picks.map((p) => p.season.toString()))].sort().reverse();
 
   return (
@@ -85,7 +120,62 @@ export default function LeaderboardPage() {
             ))}
           </select>
         </div>
+        <button
+          onClick={() => setShowFilters((v) => !v)}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+            showFilters || winPctFilter !== 'all' || gradedFilter !== 'all' || pricingFilter !== 'all'
+              ? 'bg-gradient-gold text-ink-950'
+              : 'bg-ink-800 border border-ink-700 text-ink-300 hover:text-white'
+          }`}
+        >
+          <Filter size={14} />
+          MORE FILTERS
+        </button>
       </div>
+
+      {showFilters && (
+        <div className="flex flex-wrap gap-3 mb-6 items-end p-4 rounded-xl bg-ink-900/60 border border-ink-700">
+          <div>
+            <label className="block text-xs font-semibold text-ink-400 mb-1">WIN %</label>
+            <select
+              value={winPctFilter}
+              onChange={(e) => setWinPctFilter(e.target.value)}
+              className="px-4 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm focus:border-gold-400 focus:outline-none"
+            >
+              <option value="all">Any</option>
+              <option value="50">50%+ (5+ picks)</option>
+              <option value="60">60%+ (5+ picks)</option>
+              <option value="70">70%+ (5+ picks)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-ink-400 mb-1">GRADED PICKS</label>
+            <select
+              value={gradedFilter}
+              onChange={(e) => setGradedFilter(e.target.value)}
+              className="px-4 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm focus:border-gold-400 focus:outline-none"
+            >
+              <option value="all">Everyone</option>
+              <option value="creators">Creators only</option>
+              <option value="25plus">25+ graded picks</option>
+              <option value="50plus">50+ graded picks</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-ink-400 mb-1">SUBSCRIPTION PRICE</label>
+            <select
+              value={pricingFilter}
+              onChange={(e) => setPricingFilter(e.target.value)}
+              className="px-4 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm focus:border-gold-400 focus:outline-none"
+            >
+              <option value="all">Any</option>
+              <option value="under10">Under $10/mo</option>
+              <option value="10to20">$10–$20/mo</option>
+              <option value="over20">Over $20/mo</option>
+            </select>
+          </div>
+        </div>
+      )}
 
       {/* Leaderboard table */}
       {loading ? (
@@ -131,6 +221,11 @@ export default function LeaderboardPage() {
                 <span className="font-display font-bold text-white group-hover:text-gold-400 transition-colors">
                   @{entry.username}
                 </span>
+                {profileByUsername.get(entry.username)?.is_creator_enabled && (
+                  <span className="ml-2 text-[10px] font-bold text-gold-400 uppercase tracking-wider">
+                    {formatCurrency(Number(profileByUsername.get(entry.username)?.subscription_price || 0))}/mo
+                  </span>
+                )}
               </div>
               <div className="col-span-3 md:col-span-2">
                 <span className="font-display font-bold text-white text-sm md:text-base">
@@ -139,6 +234,7 @@ export default function LeaderboardPage() {
               </div>
               <div className="col-span-3 md:col-span-1">
                 <span className="font-bold text-gold-400">{formatWinPct(entry.winPercentage)}</span>
+                <span className="block text-[10px] text-ink-500 font-normal">{entry.total} graded</span>
               </div>
               <div className="hidden md:block col-span-1">
                 <span className={`font-display font-bold text-sm md:text-base ${entry.units > 0 ? 'text-success-500' : entry.units < 0 ? 'text-error-500' : 'text-ink-300'}`}>

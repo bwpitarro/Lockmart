@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Layers, Coins } from 'lucide-react';
 import Sidebar from './Sidebar';
+import NotificationBell from './NotificationBell';
 import EligibilityBanner from './EligibilityBanner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useParlay } from '@/contexts/ParlayContext';
@@ -35,10 +36,11 @@ export default function AppLayout({ children }: AppLayoutProps) {
         <EligibilityBanner />
         {/* Top ribbon — credits counter */}
         <div className="sticky top-14 lg:top-0 z-20 bg-ink-900/95 backdrop-blur-md border-b border-ink-700 px-4 lg:px-8 h-12 flex items-center justify-between">
-          <Link
-            to="/membership"
-            className="flex items-center gap-2.5 group"
-          >
+          <div className="flex items-center gap-3">
+            <Link
+              to="/membership"
+              className="flex items-center gap-2.5 group"
+            >
             <div className="flex items-center gap-2">
               <Coins size={15} className="text-gold-400" />
               <span className="text-xs font-bold text-ink-300 uppercase tracking-wider hidden sm:inline">Credits</span>
@@ -55,6 +57,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
               </span>
             </div>
           </Link>
+            <NotificationBell />
+          </div>
           <Link
             to="/membership"
             className="text-xs text-ink-400 hover:text-gold-400 font-semibold transition-colors"

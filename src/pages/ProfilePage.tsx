@@ -4,6 +4,9 @@ import { Instagram, Twitter, Lock, Check, ChevronLeft, ChevronRight, Camera, Loa
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import SubscribeModal from '@/components/SubscribeModal';
+import CreatorOnboardingModal from '@/components/CreatorOnboardingModal';
+import CreatorPromoKit from '@/components/CreatorPromoKit';
+import type { CreatorProfile } from '@/types';
 import type { Profile, Pick, PickRecord, Parlay, ParlayLeg, FeedItem } from '@/types';
 import { calculateRecord, formatRecord, formatWinPct, calculateStreak, calculateUnits, calculateVolumeBonus, formatUnits, parlayAsPick, formatCurrency } from '@/lib/utils';
 
@@ -31,6 +34,8 @@ export default function ProfilePage() {
   const [unlockError, setUnlockError] = useState('');
   const [showSubscribe, setShowSubscribe] = useState(false);
   const [editingCreator, setEditingCreator] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [creatorProfileData, setCreatorProfileData] = useState<CreatorProfile | null>(null);
   const [editPrice, setEditPrice] = useState('');
   const [editBio, setEditBio] = useState('');
   const [savingCreator, setSavingCreator] = useState(false);
@@ -296,6 +301,10 @@ export default function ProfilePage() {
 
   function startEditCreator() {
     if (!profile) return;
+    if (!profile.is_creator_enabled) {
+      setShowOnboarding(true);
+      return;
+    }
     setEditPrice(String(profile.subscription_price));
     setEditBio(profile.subscription_bio || '');
     setEditingCreator(true);
@@ -508,6 +517,36 @@ export default function ProfilePage() {
         </div>
       )}
 
+      {/* Creator Onboarding (own profile, first-time) */}
+      {isOwnProfile && !profile.is_creator_enabled && (
+        <div className="mb-8 p-5 rounded-2xl bg-gradient-to-r from-gold-400/10 to-transparent border border-gold-400/30">
+          <div className="flex flex-col sm:flex-row items-start sm:justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Sparkles size={18} className="text-gold-400" />
+                <span className="font-display font-black text-lg text-white">BECOME A LOCKMART CREATOR</span>
+              </div>
+              <p className="text-sm text-ink-300 max-w-lg">
+                Earn <span className="text-gold-400 font-bold">$0.50</span> every time a fan unlocks one of your picks, and keep{' '}
+                <span className="text-gold-400 font-bold">80%</span> of your monthly subscription revenue after Stripe fees.
+                Earnings accumulate until you request an eligible withdrawal.
+              </p>
+              <ul className="mt-2 space-y-1">
+                <li className="text-xs text-ink-400 flex items-center gap-1.5"><Check size={12} className="text-success-500" /> Set your monthly price</li>
+                <li className="text-xs text-ink-400 flex items-center gap-1.5"><Check size={12} className="text-success-500" /> Add your display name, sports specialties & social links</li>
+                <li className="text-xs text-ink-400 flex items-center gap-1.5"><Check size={12} className="text-success-500" /> Lock picks and get paid on every unlock</li>
+              </ul>
+            </div>
+            <button
+              onClick={() => setShowOnboarding(true)}
+              className="flex-shrink-0 px-6 py-3 rounded-xl bg-gradient-gold text-ink-950 font-display font-bold text-sm hover:shadow-gold transition-all"
+            >
+              START EARNING
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Creator Settings (own profile) */}
       {isOwnProfile && (
         <div className="mb-8 p-5 rounded-2xl bg-gradient-card border border-ink-700">
@@ -552,6 +591,9 @@ export default function ProfilePage() {
           )}
         </div>
       )}
+
+      {/* Promotion Kit (own profile, active creators) */}
+      {isOwnProfile && profile.is_creator_enabled && <CreatorPromoKit />}
 
       {/* Performance Stats */}
       <div className="mb-8">
@@ -755,6 +797,32 @@ export default function ProfilePage() {
           creator={profile}
           onClose={() => setShowSubscribe(false)}
           onSubscribed={() => { setShowSubscribe(false); refreshSubscriptions(); }}
+        />
+      )}
+
+      {/* Creator Onboarding Modal */}
+      {showOnboarding && (
+        <CreatorOnboardingModal
+          onClose={() => setShowOnboarding(false)}
+          onSaved={async (cp: CreatorProfile) => {
+            setCreatorProfileData(cp);
+            setShowOnboarding(false);
+            if (profile && !profile.is_creator_enabled) {
+              const { error: enableError } = await supabase
+                .from('profiles')
+                .update({ is_creator_enabled: true })
+                .eq('user_id', myProfile?.user_id || '');
+              if (!enableError) {
+                setProfile({ ...profile, is_creator_enabled: true });
+                await refreshProfile();
+                setEditPrice(String(profile.subscription_price));
+                setEditBio(profile.subscription_bio || '');
+                setEditingCreator(true);
+              }
+            } else {
+              setEditingCreator(true);
+            }
+          }}
         />
       )}
 

@@ -4,6 +4,7 @@ import { ShieldCheck, AlertCircle, Instagram, Twitter, ArrowRight, ArrowLeft } f
 import { useAuth } from '@/contexts/AuthContext';
 import { calculateAge } from '@/lib/utils';
 import { US_STATES, eligibilityErrorMessage } from '@/lib/eligibility';
+import { attachReferralAfterSignup, consumePendingReferral } from '@/lib/creatorLinks';
 
 export default function SignUpPage() {
   const navigate = useNavigate();
@@ -85,6 +86,11 @@ export default function SignUpPage() {
 
     setStep('social');
     setLoading(false);
+
+    const refCode = consumePendingReferral();
+    if (refCode) {
+      attachReferralAfterSignup(refCode);
+    }
   }
 
   function handleFinish() {

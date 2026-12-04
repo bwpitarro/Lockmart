@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
 import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
 import { US_STATES } from '@/lib/eligibility';
 import ComplianceView, { type ComplianceOverview } from '@/components/ComplianceView';
+import type { GrowthMetrics } from '@/types';
 
-type AdminTab = 'overview' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -120,6 +121,10 @@ export default function AdminPage() {
   // Scheduler health state (Phase 3.1)
   const [gradingRuns, setGradingRuns] = useState<GradingRunRow[]>([]);
   const [awaitingGames, setAwaitingGames] = useState<Array<{ game: Game; pending: number }>>([]);
+
+  // Growth dashboard state (Phase 7)
+  const [growth, setGrowth] = useState<GrowthMetrics | null>(null);
+  const [growthError, setGrowthError] = useState('');
 
   useEffect(() => {
     async function loadData() {
@@ -329,6 +334,7 @@ export default function AdminPage() {
 
   const tabs: { key: AdminTab; label: string; icon: typeof Users }[] = [
     { key: 'overview', label: 'Overview', icon: BarChart3 },
+    { key: 'growth', label: 'Growth', icon: Target },
     { key: 'users', label: 'Users', icon: Users },
     { key: 'picks', label: 'Picks', icon: TrendingUp },
     { key: 'grading', label: 'Grading', icon: ShieldCheck },
@@ -407,6 +413,95 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* GROWTH (Phase 7) */}
+      {tab === 'growth' && (() => {
+        if (!growth && !growthError) {
+          supabase.rpc('get_admin_growth_metrics').then(({ data, error }) => {
+            if (error) setGrowthError('Could not load growth metrics. Admin access required.');
+            else if (data) setGrowth(data as unknown as GrowthMetrics);
+          });
+        }
+        const fmt = (n: number | undefined) => (n === undefined ? '—' : n.toLocaleString('en-US'));
+        const money = (n: number | undefined) => (n === undefined ? '—' : formatCurrency(Number(n)));
+        return (
+          <div className="space-y-4">
+            {growthError && (
+              <div className="p-4 rounded-xl bg-error-500/10 border border-error-500/20">
+                <p className="text-sm text-error-500">{growthError}</p>
+              </div>
+            )}
+            {!growth && !growthError && (
+              <div className="py-12 text-center"><Loader2 size={24} className="animate-spin mx-auto text-gold-400" /></div>
+            )}
+            {growth && (
+              <>
+                <div className="p-4 rounded-xl bg-ink-900/60 border border-ink-700">
+                  <p className="text-xs text-ink-500">All figures come from live database records (profiles, purchases, subscription fees, share-link events). Test and live transactions are not separated — Stripe test-mode purchases are identified by their test payment IDs in the Payments tab.</p>
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-white mb-3">USERS</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <StatBox label="Total Registered" value={fmt(growth.users.total_users)} />
+                    <StatBox label="New Today" value={fmt(growth.users.new_today)} accent="success" />
+                    <StatBox label="New This Week" value={fmt(growth.users.new_week)} />
+                    <StatBox label="New This Month" value={fmt(growth.users.new_month)} />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-white mb-3">CREATORS</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <StatBox label="Total Creators" value={fmt(growth.creators.total_creators)} />
+                    <StatBox label="New This Week" value={fmt(growth.creators.new_creators_week)} accent="success" />
+                    <StatBox label="New This Month" value={fmt(growth.creators.new_creators_month)} />
+                    <StatBox label="Activation Rate" value={`${growth.activation_rate}%`} accent="warning" />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-white mb-3">CONVERSIONS</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <StatBox label="Bundle Purchases" value={fmt(growth.purchases.total_purchases)} />
+                    <StatBox label="Paying Users" value={fmt(growth.purchases.paying_users)} />
+                    <StatBox label="Active Subscriptions" value={fmt(growth.subscriptions.total_subscriptions)} />
+                    <StatBox label="Registered → Paid" value={`${growth.reg_to_purchase_rate}%`} accent="success" />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-white mb-3">REVENUE BY SOURCE</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <StatBox label="Bundle Revenue (total)" value={money(growth.purchases.revenue_bundles_total)} />
+                    <StatBox label="Bundle Revenue (30d)" value={money(growth.purchases.revenue_bundles_30d)} accent="success" />
+                    <StatBox label="LockMart Share (subs)" value={money(growth.fees.platform_share_total)} accent="warning" />
+                    <StatBox label="Creator Share (subs)" value={money(growth.fees.creator_share_total)} />
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-3">
+                    <StatBox label="Stripe Fees (subs)" value={money(growth.fees.stripe_fees_total)} accent="error" />
+                    <StatBox label="Creator Fund Paid Out" value={money(growth.fund.fund_earned_total)} />
+                    <StatBox label="Creator Sub Revenue" value={money(growth.subscriptions.creator_revenue_subs)} />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-white mb-3">SHARE LINKS</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <StatBox label="Link Clicks" value={fmt(growth.links.link_clicks)} />
+                    <StatBox label="Registrations from Links" value={fmt(growth.links.link_signups)} accent="success" />
+                    <StatBox label="First Purchases from Links" value={fmt(growth.links.link_purchases)} />
+                    <StatBox label="Subscriptions from Links" value={fmt(growth.links.link_subscriptions)} accent="warning" />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-white mb-3">ACTIVITY</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    <StatBox label="Users Who Unlocked Picks" value={fmt(growth.activity.unlocking_users)} />
+                    <StatBox label="Membership Rows" value={fmt(growth.activity.membership_rows)} />
+                    <StatBox label="Subscribing Users" value={fmt(growth.subscriptions.subscribing_users)} />
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* USERS */}
       {tab === 'users' && (
@@ -1763,11 +1858,11 @@ export default function AdminPage() {
   );
 }
 
-function StatBox({ label, value, accent }: { label: string; value: string; accent?: 'gold' | 'error' | 'warning' }) {
+function StatBox({ label, value, accent }: { label: string; value: string; accent?: 'gold' | 'error' | 'warning' | 'success' }) {
   return (
     <div className="p-4 rounded-xl bg-gradient-card border border-ink-700">
       <div className="text-xs font-semibold text-ink-400 uppercase tracking-wider mb-1">{label}</div>
-      <div className={`font-display font-black text-2xl ${accent === 'gold' ? 'text-gold-400' : accent === 'error' ? 'text-error-500' : accent === 'warning' ? 'text-warning-500' : 'text-white'}`}>
+      <div className={`font-display font-black text-2xl ${accent === 'gold' ? 'text-gold-400' : accent === 'error' ? 'text-error-500' : accent === 'warning' ? 'text-warning-500' : accent === 'success' ? 'text-success-500' : 'text-white'}`}>
         {value}
       </div>
     </div>

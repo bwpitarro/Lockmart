@@ -365,6 +365,74 @@ export interface CreditBundle {
   popular?: boolean;
 }
 
+export interface CreatorProfile {
+  id: string;
+  user_id: string;
+  display_name: string;
+  sports_specialties: string[];
+  instagram_url: string;
+  x_url: string;
+  creator_since: string;
+  updated_at: string;
+}
+
+export interface CreatorShareLink {
+  id: string;
+  creator_id: string;
+  slug: string;
+  label: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  link_path: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationPreferences {
+  user_id: string;
+  notify_unlocks: boolean;
+  notify_subscribers: boolean;
+  notify_renewals: boolean;
+  notify_cancellations: boolean;
+  notify_earnings: boolean;
+  notify_weekly_summary: boolean;
+  notify_milestones: boolean;
+  updated_at: string;
+}
+
+export interface PromoContent {
+  id: string;
+  key: string;
+  title: string;
+  body: string;
+  image_url: string;
+  cta_label: string;
+  cta_path: string;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface GrowthMetrics {
+  users: { total_users: number; new_today: number; new_week: number; new_month: number };
+  creators: { total_creators: number; new_creators_week: number; new_creators_month: number };
+  purchases: { total_purchases: number; paying_users: number; revenue_bundles_30d: number; revenue_bundles_total: number };
+  subscriptions: { total_subscriptions: number; subscribing_users: number; platform_revenue_subs: number; creator_revenue_subs: number };
+  fees: { creator_share_total: number; platform_share_total: number; stripe_fees_total: number };
+  fund: { fund_earned_total: number };
+  links: { link_clicks: number; link_signups: number; link_purchases: number; link_subscriptions: number };
+  activity: { unlocking_users: number; membership_rows: number };
+  activation_rate: number;
+  reg_to_purchase_rate: number;
+}
+
 export interface RefundReviewCase {
   review_id: string;
   username: string | null;
