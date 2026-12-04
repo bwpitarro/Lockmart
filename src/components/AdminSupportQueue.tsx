@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LifeBuoy, Loader2, RefreshCw, CheckCircle2, Clock, MessageSquareReply } from 'lucide-react';
+import { LifeBuoy, Loader2, RefreshCw, CheckCircle2, Clock, MessageSquareReply, History } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 interface SupportTicket {
@@ -33,6 +33,10 @@ export default function AdminSupportQueue() {
   const [replyId, setReplyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [actionError, setActionError] = useState('');
+  const [noteId, setNoteId] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState('');
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [historyRows, setHistoryRows] = useState<Array<{ id: string; action: string; note: string | null; created_at: string }> | null>(null);
 
   async function load() {
     setLoading(true);
@@ -60,6 +64,13 @@ export default function AdminSupportQueue() {
       p_action: action,
       p_response: response ?? null,
     });
+    // Event trail: record what was done (best-effort, internal only)
+    if (!rpcError) {
+      await supabase.rpc('admin_add_support_note', {
+        p_request_id: requestId,
+        p_note: action === 'resolve' ? `Resolved. Reply sent to user: ${response ?? ''}`.slice(0, 2000) : 'Marked in progress',
+      });
+    }
     setBusyId(null);
     if (rpcError) {
       if (rpcError.message.includes('RESPONSE_REQUIRED')) setActionError('A reply of at least 3 characters is required to resolve.');
@@ -74,6 +85,28 @@ export default function AdminSupportQueue() {
 
   if (loading && tickets.length === 0) {
     return <div className="py-12 text-center"><Loader2 size={24} className="animate-spin mx-auto text-gold-400" /></div>;
+  }
+
+  async function openHistory(requestId: string) {
+    if (historyFor === requestId) { setHistoryFor(null); return; }
+    const { data, error: evError } = await supabase.rpc('get_admin_support_events', { p_request_id: requestId });
+    if (evError) { setActionError('Could not load the action history.'); return; }
+    setHistoryRows(((data as unknown as Array<{ id: string; action: string; note: string | null; created_at: string }>) || []));
+    setHistoryFor(requestId);
+  }
+
+  async function addNote(requestId: string) {
+    if (noteText.trim().length < 3) { setActionError('A note of at least 3 characters is required.'); return; }
+    setBusyId(requestId);
+    const { error: rpcError } = await supabase.rpc('admin_add_support_note', {
+      p_request_id: requestId,
+      p_note: noteText.trim(),
+    });
+    setBusyId(null);
+    if (rpcError) { setActionError('Could not save the note.'); return; }
+    setNoteId(null);
+    setNoteText('');
+    if (historyFor === requestId) openHistory(requestId);
   }
 
   return (
@@ -138,6 +171,18 @@ export default function AdminSupportQueue() {
                 <p className="text-xs text-ink-500">{t.email} · {new Date(t.created_at).toLocaleString()}</p>
               </div>
               <div className="flex gap-2 flex-shrink-0">
+                <button
+                  onClick={() => openHistory(t.id)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-800 border border-ink-700 text-ink-300 text-xs font-semibold hover:text-white transition-all"
+                >
+                  <History size={12} /> HISTORY
+                </button>
+                <button
+                  onClick={() => { setNoteId(noteId === t.id ? null : t.id); setNoteText(''); }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-800 border border-ink-700 text-ink-300 text-xs font-semibold hover:text-white transition-all"
+                >
+                  ADD NOTE
+                </button>
                 {t.status === 'open' && (
                   <button
                     onClick={() => act(t.id, 'mark_in_progress')}
@@ -164,6 +209,39 @@ export default function AdminSupportQueue() {
               <p className="text-xs text-ink-300 mt-2 p-2 rounded-lg bg-ink-900/60 border border-ink-700">
                 <span className="text-gold-400 font-semibold">Your reply:</span> {t.admin_response}
               </p>
+            )}
+
+            {noteId === t.id && (
+              <div className="mt-3 space-y-2">
+                <textarea
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  placeholder="Internal note (the user never sees this)..."
+                  className="w-full px-3 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white placeholder-ink-500 text-sm focus:outline-none focus:border-gold-400/50 resize-none"
+                />
+                <button
+                  onClick={() => addNote(t.id)}
+                  disabled={busyId === t.id}
+                  className="px-3 py-1.5 rounded-lg bg-ink-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  SAVE NOTE
+                </button>
+              </div>
+            )}
+
+            {historyFor === t.id && historyRows && (
+              <div className="mt-3 p-2 rounded-lg bg-ink-900/60 border border-ink-700">
+                {historyRows.length === 0 ? (
+                  <p className="text-xs text-ink-500">No recorded actions yet.</p>
+                ) : historyRows.map((h) => (
+                  <div key={h.id} className="text-xs text-ink-400 py-1 border-b border-ink-800 last:border-0">
+                    <span className="text-ink-300 font-semibold">{h.action.replaceAll('_', ' ')}</span>
+                    {h.note ? ` — ${h.note}` : ''} · {new Date(h.created_at).toLocaleString()}
+                  </div>
+                ))}
+              </div>
             )}
 
             {replyId === t.id && (

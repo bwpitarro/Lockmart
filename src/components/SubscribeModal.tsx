@@ -23,6 +23,10 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
     setLoading(true);
     setError('');
 
+    // Funnel analytics: a checkout attempt began (fire-and-forget)
+    supabase.rpc('record_purchase_dropoff', { p_kind: 'subscription', p_creator_id: creator.user_id })
+      .then(() => {}, () => {});
+
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -64,6 +68,7 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
       }
 
       if (!response.ok) {
+        supabase.rpc('log_checkout_failure').then(() => {}, () => {});
         setError('Could not start checkout. Please try again.');
         setLoading(false);
         return;

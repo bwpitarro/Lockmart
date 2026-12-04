@@ -74,6 +74,10 @@ export default function MembershipPage() {
     setMessage('');
     setErrorMessage('');
 
+    // Funnel analytics: a checkout attempt began (fire-and-forget)
+    supabase.rpc('record_purchase_dropoff', { p_kind: 'credits', p_bundle_size: bundle.size })
+      .then(() => {}, () => {});
+
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -89,6 +93,7 @@ export default function MembershipPage() {
       });
 
       if (!response.ok) {
+        supabase.rpc('log_checkout_failure').then(() => {}, () => {});
         setErrorMessage('Could not start checkout. Please try again.');
         setPurchasing(false);
         return;

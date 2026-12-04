@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity, LifeBuoy } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity, LifeBuoy, Gauge } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
@@ -8,9 +8,10 @@ import { US_STATES } from '@/lib/eligibility';
 import ComplianceView, { type ComplianceOverview } from '@/components/ComplianceView';
 import AdminSystemHealth from '@/components/AdminSystemHealth';
 import AdminSupportQueue from '@/components/AdminSupportQueue';
+import AdminOpsDashboard from '@/components/AdminOpsDashboard';
 import type { GrowthMetrics } from '@/types';
 
-type AdminTab = 'overview' | 'system' | 'support' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'system' | 'ops' | 'support' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -338,6 +339,7 @@ export default function AdminPage() {
     { key: 'overview', label: 'Overview', icon: BarChart3 },
     { key: 'system', label: 'System', icon: Activity },
     { key: 'support', label: 'Support', icon: LifeBuoy },
+    { key: 'ops', label: 'Ops', icon: Gauge },
     { key: 'growth', label: 'Growth', icon: Target },
     { key: 'users', label: 'Users', icon: Users },
     { key: 'picks', label: 'Picks', icon: TrendingUp },
@@ -423,6 +425,9 @@ export default function AdminPage() {
 
       {/* SUPPORT (Phase 9) */}
       {tab === 'support' && <AdminSupportQueue />}
+
+      {/* OPS (Phase 10) */}
+      {tab === 'ops' && <AdminOpsDashboard />}
 
       {/* GROWTH (Phase 7) */}
       {tab === 'growth' && (() => {
