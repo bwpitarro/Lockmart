@@ -200,6 +200,17 @@ export default function AdminSystemHealth() {
       </div>
 
       <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
+        <h3 className="font-display font-bold text-white text-sm tracking-wide mb-2">INCIDENT RESPONSE RUNBOOK</h3>
+        <ul className="text-xs text-ink-400 space-y-2 list-disc pl-4 leading-relaxed">
+          <li><span className="text-ink-300 font-semibold">Identify:</span> this page is the first stop — a red "Behind schedule" grading panel, stale odds, or a spike in failed transactions signals an incident. The Stripe dashboard covers payment-side failures.</li>
+          <li><span className="text-ink-300 font-semibold">Investigate:</span> the Grading tab shows the last 10 run outcomes with error messages; the Payouts tab shows failed payout attempts; edge function logs (Supabase dashboard) cover odds and webhook failures.</li>
+          <li><span className="text-ink-300 font-semibold">Contain:</span> grading and odds run independently — if odds misbehave, the games page already serves last-known odds labeled with their age. Payment flow can be paused per-state on the Compliance tab (platform toggle) without touching user data.</li>
+          <li><span className="text-ink-300 font-semibold">Restore:</span> fix the underlying failure, then use Refresh here. Never delete ledger, grading-history, or audit rows to "reset" a problem — corrections are append-only by design.</li>
+          <li><span className="text-ink-300 font-semibold">Escalate:</span> support requests land in the Support tab; users are told to file there. Payment disputes appear as refund review cases automatically.</li>
+        </ul>
+      </div>
+
+      <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
         <h3 className="font-display font-bold text-white text-sm tracking-wide mb-2">COST OUTLOOK (ILLUSTRATIVE)</h3>
         <p className="text-xs text-ink-500 mb-4">
           These are planning estimates only — not a billing statement and not a commitment. Monthly infrastructure

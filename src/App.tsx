@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
-import { type ReactNode } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
+import SupportSection from '@/components/SupportSection';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import type { NotificationPreferences } from '@/types';
@@ -141,7 +142,9 @@ function HelpPage() {
   return (
     <div className="p-6 lg:p-8 max-w-3xl mx-auto">
         <h1 className="font-display font-black text-4xl text-white mb-2">HELP</h1>
-        <p className="text-ink-300 mb-8">Frequently asked questions.</p>
+        <p className="text-ink-300 mb-8">Frequently asked questions, and a way to reach our team.</p>
+        <SupportSection />
+        <h2 className="font-display font-black text-xl text-white mt-10 mb-4">COMMON QUESTIONS</h2>
         <div className="space-y-3">
           {[
             {
@@ -162,7 +165,7 @@ function HelpPage() {
             },
             {
               q: 'What if I have a problem with a purchase?',
-              a: 'Contact support from the email on your account receipt. Refund requests are reviewed case-by-case by our team; completed pick purchases are generally final.',
+              a: 'Use the support form above and choose “Payment issue.” Refund requests are reviewed case-by-case by our team; completed pick purchases are generally final.',
             },
           ].map((item, i) => (
             <details key={i} className="p-5 rounded-xl bg-gradient-card border border-ink-700 group">
