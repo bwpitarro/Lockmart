@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ShieldCheck, AlertCircle, Instagram, Twitter, ArrowRight, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { calculateAge } from '@/lib/utils';
+import { US_STATES, eligibilityErrorMessage } from '@/lib/eligibility';
 
 export default function SignUpPage() {
   const navigate = useNavigate();
@@ -15,6 +16,7 @@ export default function SignUpPage() {
     email: '',
     password: '',
     dateOfBirth: '',
+    stateCode: '',
     bio: '',
     confirmAge: false,
   });
@@ -50,6 +52,11 @@ export default function SignUpPage() {
       return;
     }
 
+    if (!formData.stateCode) {
+      setError('Please select your state of residence.');
+      return;
+    }
+
     if (!formData.confirmAge) {
       setError('Please confirm that you are 18 years of age or older.');
       return;
@@ -66,11 +73,12 @@ export default function SignUpPage() {
       first_name: formData.firstName,
       last_name: formData.lastName,
       date_of_birth: formData.dateOfBirth,
+      state_code: formData.stateCode,
       bio: formData.bio,
     });
 
     if (signUpError) {
-      setError(signUpError);
+      setError(eligibilityErrorMessage(signUpError) || signUpError);
       setLoading(false);
       return;
     }
@@ -215,6 +223,26 @@ export default function SignUpPage() {
               required
             />
             <p className="mt-2 text-xs text-ink-500">Your date of birth is never publicly displayed.</p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-ink-200 mb-2">State of Residence</label>
+            <select
+              value={formData.stateCode}
+              onChange={(e) => setFormData({ ...formData, stateCode: e.target.value })}
+              className="w-full px-4 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white focus:border-gold-400 focus:outline-none transition-colors"
+              required
+            >
+              <option value="">Select your state…</option>
+              {US_STATES.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-2 text-xs text-ink-500">
+              LockMart availability varies by state. If LockMart is unavailable where you live, you won’t be able to create an account.
+            </p>
           </div>
 
           <div>

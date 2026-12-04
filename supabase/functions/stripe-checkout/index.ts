@@ -46,6 +46,16 @@ Deno.serve(async (req: Request) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     );
 
+    // Server-side compliance gate: the buyer must be eligible for purchases
+    // and subscriptions from their state. Never trust the browser on this.
+    const { data: eligibility } = await supabaseAdmin.rpc('check_user_eligibility', {
+      p_user_id: user.id,
+      p_action: kind === 'subscription' ? 'subscriptions' : 'picks',
+    });
+    if (!eligibility?.eligible) {
+      return json({ error: eligibility?.code || 'STATE_UNAVAILABLE' }, 403);
+    }
+
     const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, {
       apiVersion: '2024-06-20',
     });
@@ -141,6 +151,16 @@ Deno.serve(async (req: Request) => {
       }
       if (!creatorProfile.is_creator_enabled) {
         return json({ error: 'CREATOR_NOT_ENABLED' }, 400);
+      }
+
+      // Creator-side compliance: restricted creators and states that disallow
+      // creator payouts cannot take on new subscription revenue.
+      const { data: creatorEligibility } = await supabaseAdmin.rpc('check_user_eligibility', {
+        p_user_id: creatorId,
+        p_action: 'creator_payouts',
+      });
+      if (!creatorEligibility?.eligible) {
+        return json({ error: 'CREATOR_INELIGIBLE' }, 403);
       }
 
       const price = Number(creatorProfile.subscription_price);

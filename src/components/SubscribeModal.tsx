@@ -42,6 +42,16 @@ export default function SubscribeModal({ creator, onClose, onSubscribed }: Subsc
         setLoading(false);
         return;
       }
+      if (response.status === 403) {
+        const payload = await response.json().catch(() => null);
+        if (payload?.error === 'CREATOR_INELIGIBLE') {
+          setError('This creator cannot accept new subscriptions right now.');
+        } else {
+          setError('LockMart is currently unavailable in your state.');
+        }
+        setLoading(false);
+        return;
+      }
       if (response.status === 400) {
         const payload = await response.json().catch(() => null);
         if (payload?.error === 'INVALID_CREATOR') {

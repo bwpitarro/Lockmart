@@ -499,6 +499,16 @@ export default function GameDetailPage() {
       setTimeout(() => setAlreadyUnlockedId(null), 3000);
     } else if (error?.message?.includes('INSUFFICIENT_CREDITS')) {
       setUnlockError('You need a pick credit to unlock this pick.');
+    } else if (
+      error?.message?.includes('STATE_UNAVAILABLE') ||
+      error?.message?.includes('STATE_UNKNOWN') ||
+      error?.message?.includes('STATE_UNCERTAIN')
+    ) {
+      setUnlockError('LockMart is currently unavailable in your state.');
+    } else if (error?.message?.includes('ACCOUNT_RESTRICTED')) {
+      setUnlockError('Your account is currently restricted. Contact support if you believe this is a mistake.');
+    } else if (error?.message?.includes('PLATFORM_UNAVAILABLE')) {
+      setUnlockError('LockMart is temporarily unavailable. Please try again later.');
     } else if (error) {
       setUnlockError('Could not unlock this pick. Please try again.');
     }

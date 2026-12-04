@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, Map, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
 import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
+import { US_STATES } from '@/lib/eligibility';
+import ComplianceView, { type ComplianceOverview } from '@/components/ComplianceView';
 
-type AdminTab = 'overview' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'states' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -94,6 +96,13 @@ export default function AdminPage() {
   const [refundsLoading, setRefundsLoading] = useState(false);
   const [refundsLoaded, setRefundsLoaded] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
+
+  // Compliance dashboard state (Phase 5)
+  const [compliance, setCompliance] = useState<ComplianceOverview | null>(null);
+  const [complianceLoading, setComplianceLoading] = useState(false);
+  const [complianceBusy, setComplianceBusy] = useState(false);
+  const [complianceMsg, setComplianceMsg] = useState<string | null>(null);
+  const [complianceError, setComplianceError] = useState('');
 
   // Grading & integrity state
   const [gradingGames, setGradingGames] = useState<Game[]>([]);
@@ -249,6 +258,40 @@ export default function AdminPage() {
     loadPayouts();
   }
 
+  function loadCompliance() {
+    if (complianceLoading) return;
+    setComplianceLoading(true);
+    supabase
+      .rpc('get_admin_compliance_overview')
+      .then(({ data, error }) => {
+        if (error) {
+          setComplianceError('Could not load compliance data. Please refresh.');
+        } else if (data) {
+          setCompliance(data as unknown as ComplianceOverview);
+          setComplianceError('');
+        }
+      })
+      .finally(() => setComplianceLoading(false));
+  }
+
+  async function runComplianceAction(fn: () => Promise<{ error: { message: string } | null }>, successMsg: string) {
+    setComplianceBusy(true);
+    setComplianceError('');
+    setComplianceMsg(null);
+    const { error } = await fn();
+    setComplianceBusy(false);
+    if (error) {
+      if (error.message.includes('REASON_REQUIRED')) setComplianceError('A reason of at least 3 characters is required.');
+      else if (error.message.includes('NOT_AUTHORIZED')) setComplianceError('Admin access required.');
+      else if (error.message.includes('STATE_NOT_FOUND')) setComplianceError('Unknown state.');
+      else if (error.message.includes('USER_NOT_FOUND')) setComplianceError('User not found.');
+      else setComplianceError('The action failed. Please refresh and try again.');
+      return;
+    }
+    setComplianceMsg(successMsg);
+    loadCompliance();
+  }
+
   if (!profile?.is_admin) {
     return (
       <div className="p-6 lg:p-8 max-w-4xl mx-auto text-center py-20">
@@ -267,7 +310,7 @@ export default function AdminPage() {
     { key: 'payouts', label: 'Payouts', icon: Landmark },
     { key: 'refunds', label: 'Refund Review', icon: RotateCcw },
     { key: 'sharing', label: 'Sharing', icon: Share2 },
-    { key: 'states', label: 'States', icon: Map },
+    { key: 'compliance', label: 'Compliance', icon: ShieldAlert },
     { key: 'copy-flags', label: 'Copy Flags', icon: Flag },
     { key: 'player-stats', label: 'Player Stats', icon: Trophy },
   ];
@@ -1429,59 +1472,48 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* STATES */}
-      {tab === 'states' && (
-        <div className="space-y-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-xs font-bold text-ink-400 uppercase tracking-wider border-b border-ink-700">
-                  <th className="text-left py-2 px-2">State</th>
-                  <th className="text-center py-2 px-2">Platform</th>
-                  <th className="text-center py-2 px-2">New Users</th>
-                  <th className="text-center py-2 px-2">Subs</th>
-                  <th className="text-center py-2 px-2">Picks</th>
-                  <th className="text-center py-2 px-2">Payouts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {states.map((s) => (
-                  <tr key={s.id} className="border-b border-ink-800 hover:bg-ink-800/30">
-                    <td className="py-2 px-2 font-semibold text-white">{s.state_name}</td>
-                    <td className="text-center"><Toggle on={s.platform} /></td>
-                    <td className="text-center"><Toggle on={s.new_users} /></td>
-                    <td className="text-center"><Toggle on={s.subscriptions} /></td>
-                    <td className="text-center"><Toggle on={s.picks} /></td>
-                    <td className="text-center"><Toggle on={s.creator_payouts} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {/* STATES tab replaced by Compliance (Phase 5) — legacy audit log lives there now */}
 
-          {/* Audit log */}
-          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
-            <h3 className="font-display font-bold text-white mb-3">STATE AUDIT LOG</h3>
-            <div className="space-y-2 max-h-64 overflow-y-auto scrollbar-thin">
-              {auditLogs.length === 0 ? (
-                <p className="text-ink-400 text-sm">No audit entries.</p>
-              ) : (
-                auditLogs.map((log) => (
-                  <div key={log.id} className="flex items-center justify-between p-2 rounded-lg bg-ink-800/50 text-xs">
-                    <div>
-                      <span className="font-semibold text-white">{log.state_name}</span>
-                      <span className="text-ink-400 ml-2">{log.field_changed}</span>
-                      <span className="text-error-500 ml-2">{log.previous_status}</span>
-                      <span className="text-ink-500 mx-1">→</span>
-                      <span className="text-success-500">{log.new_status}</span>
-                    </div>
-                    <div className="text-ink-500">{new Date(log.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+      {/* COMPLIANCE (Phase 5) */}
+      {tab === 'compliance' && (
+        <ComplianceView
+          compliance={compliance}
+          loading={complianceLoading}
+          busy={complianceBusy}
+          message={complianceMsg}
+          error={complianceError}
+          onLoad={loadCompliance}
+          onToggleState={async (stateCode, field, value, reason) => {
+            await runComplianceAction(
+              () => supabase.rpc('admin_set_state_availability', { p_state_code: stateCode, p_field: field, p_value: value, p_reason: reason }),
+              `${stateCode} — ${field} ${value ? 'enabled' : 'disabled'}.`
+            );
+          }}
+          onRestrict={async (userId, reason) => {
+            await runComplianceAction(
+              () => supabase.rpc('admin_restrict_account', { p_user_id: userId, p_reason: reason }),
+              'Account restricted. All existing data, picks, and earnings are preserved.'
+            );
+          }}
+          onRestore={async (userId, reason) => {
+            await runComplianceAction(
+              () => supabase.rpc('admin_restore_account', { p_user_id: userId, p_reason: reason }),
+              'Account eligibility restored.'
+            );
+          }}
+          onSetState={async (userId, stateCode, reason) => {
+            await runComplianceAction(
+              () => supabase.rpc('admin_set_user_state', { p_user_id: userId, p_state_code: stateCode, p_reason: reason }),
+              'User state set; open reviews resolved.'
+            );
+          }}
+          onResolveReview={async (reviewId, note) => {
+            await runComplianceAction(
+              () => supabase.rpc('admin_resolve_review', { p_review_id: reviewId, p_note: note }),
+              'Review resolved.'
+            );
+          }}
+        />
       )}
 
       {/* COPY FLAGS */}

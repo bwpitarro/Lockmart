@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Layers, Coins } from 'lucide-react';
 import Sidebar from './Sidebar';
+import EligibilityBanner from './EligibilityBanner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useParlay } from '@/contexts/ParlayContext';
 
@@ -31,6 +32,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
     <div className="min-h-screen bg-ink-950">
       <Sidebar />
       <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">
+        <EligibilityBanner />
         {/* Top ribbon — credits counter */}
         <div className="sticky top-14 lg:top-0 z-20 bg-ink-900/95 backdrop-blur-md border-b border-ink-700 px-4 lg:px-8 h-12 flex items-center justify-between">
           <Link

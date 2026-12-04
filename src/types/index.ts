@@ -15,6 +15,10 @@ export interface Profile {
   is_verified: boolean;
   is_admin: boolean;
   state: string;
+  state_code: string | null;
+  state_verified: boolean;
+  restricted_at: string | null;
+  restricted_reason: string | null;
   created_at: string;
   subscription_price: number;
   is_creator_enabled: boolean;

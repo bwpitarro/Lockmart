@@ -11,15 +11,15 @@
     },
     "stripe-checkout": {
       "hasChanged": false,
-      "hash": "77377685c89c5d23cf078ec71993d4a63acc46240e8da7ef43fcd8e1c2019d99"
-    },
-    "stripe-webhook": {
-      "hasChanged": false,
-      "hash": "ec869065591fa940a0fbe82bf28bfdd0722104c2e4afd50b8670b46aac68054d"
+      "hash": "2a4050593439fa546896feacfa8dcec80105ae08cedb06e080bcef5f2554b133"
     },
     "stripe-connect": {
       "hasChanged": false,
       "hash": "cc6724a036572192c3976d6a273d1a9bcb94dd627c4cf0e9e836ff2bf62a4a41"
+    },
+    "stripe-webhook": {
+      "hasChanged": false,
+      "hash": "ec869065591fa940a0fbe82bf28bfdd0722104c2e4afd50b8670b46aac68054d"
     }
   }
 }

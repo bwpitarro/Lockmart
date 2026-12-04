@@ -18,6 +18,16 @@ interface AuthContextType {
   refreshCredits: () => Promise<void>;
   refreshSubscriptions: () => Promise<void>;
   isSubscribedTo: (creatorId: string) => boolean;
+  eligibility: EligibilitySnapshot | null;
+  refreshEligibility: () => Promise<void>;
+}
+
+export interface EligibilitySnapshot {
+  code: string;
+  eligible: boolean;
+  detail?: string | null;
+  restricted?: boolean;
+  state_code?: string | null;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -28,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [membership, setMembership] = useState<UserMembership | null>(null);
   const [creditAccount, setCreditAccount] = useState<PickCreditAccount | null>(null);
   const [subscriptions, setSubscriptions] = useState<CreatorSubscription[]>([]);
+  const [eligibility, setEligibility] = useState<EligibilitySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loadMembership(session.user.id);
         loadCredits(session.user.id);
         loadSubscriptions(session.user.id);
+        loadEligibility();
       } else {
         setLoading(false);
       }
@@ -53,12 +65,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await loadMembership(session.user.id);
           await loadCredits(session.user.id);
           await loadSubscriptions(session.user.id);
+          await loadEligibility();
         })();
       } else {
         setProfile(null);
         setMembership(null);
         setCreditAccount(null);
         setSubscriptions([]);
+        setEligibility(null);
         setLoading(false);
       }
     });
@@ -164,6 +178,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMembership(mem);
   }
 
+  async function loadEligibility() {
+    const { data } = await supabase.rpc('get_my_eligibility');
+    if (data && typeof data === 'object') {
+      setEligibility(data as unknown as EligibilitySnapshot);
+    } else {
+      setEligibility(null);
+    }
+  }
+
   async function signUp(email: string, password: string, metadata: Record<string, unknown>) {
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -184,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         last_name: metadata.last_name || '',
         date_of_birth: metadata.date_of_birth,
         bio: metadata.bio || '',
-        is_admin: false,
+        state_code: metadata.state_code || null,
       });
 
       if (profileError) {
@@ -216,6 +239,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMembership(null);
     setCreditAccount(null);
     setSubscriptions([]);
+    setEligibility(null);
     setSession(null);
   }
 
@@ -243,12 +267,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function refreshEligibility() {
+    await loadEligibility();
+  }
+
   function isSubscribedTo(creatorId: string): boolean {
     return subscriptions.some((s) => s.creator_id === creatorId && s.status === 'active');
   }
 
   return (
-    <AuthContext.Provider value={{ session, profile, membership, creditAccount, subscriptions, loading, signUp, signIn, signOut, refreshProfile, refreshMembership, refreshCredits, refreshSubscriptions, isSubscribedTo }}>
+    <AuthContext.Provider value={{ session, profile, membership, creditAccount, subscriptions, loading, signUp, signIn, signOut, refreshProfile, refreshMembership, refreshCredits, refreshSubscriptions, isSubscribedTo, eligibility, refreshEligibility }}>
       {children}
     </AuthContext.Provider>
   );

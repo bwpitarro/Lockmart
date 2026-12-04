@@ -259,6 +259,17 @@ export default function WalletPage() {
           setPayoutError('That amount exceeds your available earnings.');
         } else if (error.message.includes('REQUEST_ALREADY_ACTIVE')) {
           setPayoutError('You already have a withdrawal request being processed.');
+        } else if (
+          error.message.includes('STATE_UNAVAILABLE') ||
+          error.message.includes('STATE_UNVERIFIED') ||
+          error.message.includes('STATE_UNKNOWN') ||
+          error.message.includes('STATE_UNCERTAIN')
+        ) {
+          setPayoutError('LockMart is currently unavailable in your state.');
+        } else if (error.message.includes('ACCOUNT_RESTRICTED')) {
+          setPayoutError('Your account is currently restricted. Contact support if you believe this is a mistake.');
+        } else if (error.message.includes('PLATFORM_UNAVAILABLE')) {
+          setPayoutError('LockMart is temporarily unavailable. Please try again later.');
         } else {
           setPayoutError('Could not submit the request. Please try again.');
         }

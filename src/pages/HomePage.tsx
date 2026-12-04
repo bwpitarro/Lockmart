@@ -218,8 +218,13 @@ export default function HomePage() {
           <p className="text-lg text-ink-300 mb-6 max-w-2xl mx-auto">
             LockMart does not accept wagers, facilitate betting, or hold betting funds.
           </p>
-          <p className="text-base text-ink-400 mb-8 max-w-2xl mx-auto">
+          <p className="text-base text-ink-400 mb-4 max-w-2xl mx-auto">
             LockMart is a sports pick marketplace where users post, discover, track, and access sports picks.
+          </p>
+          <p className="text-sm text-ink-500 mb-8 max-w-2xl mx-auto leading-relaxed">
+            Picks are opinion and commentary only — nothing on LockMart is financial advice, and no creator,
+            pick, or subscription implies any chance of profit or any guarantee of performance. Past results
+            never indicate future outcomes. 18+ only. Availability varies by state.
           </p>
           <div className="inline-block px-8 py-4 rounded-xl bg-gradient-gold">
             <span className="font-display font-black text-2xl text-ink-950 tracking-wider">
