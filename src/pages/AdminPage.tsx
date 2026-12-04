@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
 import { formatCurrency, formatCurrencyShort, formatRecord, calculateRecord, buildLeaderboard } from '@/lib/utils';
 import { US_STATES } from '@/lib/eligibility';
 import ComplianceView, { type ComplianceOverview } from '@/components/ComplianceView';
+import AdminSystemHealth from '@/components/AdminSystemHealth';
 import type { GrowthMetrics } from '@/types';
 
-type AdminTab = 'overview' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'system' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -334,6 +335,7 @@ export default function AdminPage() {
 
   const tabs: { key: AdminTab; label: string; icon: typeof Users }[] = [
     { key: 'overview', label: 'Overview', icon: BarChart3 },
+    { key: 'system', label: 'System', icon: Activity },
     { key: 'growth', label: 'Growth', icon: Target },
     { key: 'users', label: 'Users', icon: Users },
     { key: 'picks', label: 'Picks', icon: TrendingUp },
@@ -413,6 +415,9 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* SYSTEM (Phase 8) */}
+      {tab === 'system' && <AdminSystemHealth />}
 
       {/* GROWTH (Phase 7) */}
       {tab === 'growth' && (() => {

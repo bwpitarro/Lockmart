@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import SubscribeModal from '@/components/SubscribeModal';
 import CreatorOnboardingModal from '@/components/CreatorOnboardingModal';
 import CreatorPromoKit from '@/components/CreatorPromoKit';
+import CreatorPerformanceSummary from '@/components/CreatorPerformanceSummary';
 import type { CreatorProfile } from '@/types';
 import type { Profile, Pick, PickRecord, Parlay, ParlayLeg, FeedItem } from '@/types';
 import { calculateRecord, formatRecord, formatWinPct, calculateStreak, calculateUnits, calculateVolumeBonus, formatUnits, parlayAsPick, formatCurrency } from '@/lib/utils';
@@ -63,13 +64,18 @@ export default function ProfilePage() {
           .order('submitted_at', { ascending: false });
         const parlaysList = (parlaysData as Parlay[]) || [];
 
+        // One batched fetch for all parlay legs — previously one query per parlay
         const parlayLegsMap = new Map<string, ParlayLeg[]>();
-        for (const p of parlaysList) {
-          const { data: legsData } = await supabase
+        if (parlaysList.length > 0) {
+          const { data: allLegs } = await supabase
             .from('parlay_legs')
             .select('*')
-            .eq('parlay_id', p.id);
-          parlayLegsMap.set(p.id, (legsData as ParlayLeg[]) || []);
+            .in('parlay_id', parlaysList.map((p) => p.id));
+          for (const leg of (allLegs as ParlayLeg[]) || []) {
+            const legs = parlayLegsMap.get(leg.parlay_id) || [];
+            legs.push(leg);
+            parlayLegsMap.set(leg.parlay_id, legs);
+          }
         }
 
         const parlayPicks = parlaysList.map((p) => parlayAsPick(p, parlayLegsMap.get(p.id) || []));
@@ -593,6 +599,7 @@ export default function ProfilePage() {
       )}
 
       {/* Promotion Kit (own profile, active creators) */}
+      {isOwnProfile && profile.is_creator_enabled && <CreatorPerformanceSummary />}
       {isOwnProfile && profile.is_creator_enabled && <CreatorPromoKit />}
 
       {/* Performance Stats */}

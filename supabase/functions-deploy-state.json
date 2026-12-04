@@ -3,7 +3,7 @@
   "functions": {
     "odds-api": {
       "hasChanged": false,
-      "hash": "b86f74741399e5e0f78b8ca65272ad2701c14f2dcf016e70be253c6f4f7ea8e3"
+      "hash": "d583e278956d039ab08bc82058f9a72870a351a2955c8ff5cbddf185f038bc4f"
     },
     "stripe-cancel": {
       "hasChanged": false,

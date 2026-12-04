@@ -2,13 +2,29 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Trophy, Flame, Search, Filter } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import type { Pick, Profile } from '@/types';
-import { buildLeaderboard, formatRecord, formatWinPct, formatUnits, formatCurrency } from '@/lib/utils';
+import type { Profile } from '@/types';
+import { formatRecord, formatWinPct, formatUnits, formatCurrency } from '@/lib/utils';
+
+interface LeaderboardRow {
+  username: string;
+  wins: number;
+  losses: number;
+  pushes: number;
+  total: number;
+  win_pct: number;
+  units: number;
+  volume_bonus: number;
+  score: number;
+  streak: number;
+  streak_type: string;
+}
 
 export default function LeaderboardPage() {
-  const [picks, setPicks] = useState<Pick[]>([]);
+  const [entries, setEntries] = useState<LeaderboardRow[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [seasons, setSeasons] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [sportFilter, setSportFilter] = useState('all');
   const [seasonFilter, setSeasonFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -18,33 +34,41 @@ export default function LeaderboardPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
-    async function loadPicks() {
-      const [picksRes, profilesRes] = await Promise.all([
-        supabase.from('picks').select('*'),
+    async function loadLeaderboard() {
+      // Server-side aggregation via get_leaderboard — the page no longer
+      // downloads the entire picks table to compute records in the browser.
+      const [lbRes, profilesRes, seasonsRes] = await Promise.all([
+        supabase.rpc('get_leaderboard', {
+          p_sport: sportFilter,
+          p_season: seasonFilter === 'all' ? null : Number(seasonFilter),
+          p_min_picks: 0,
+        }),
         supabase.from('profiles').select('user_id, username, is_creator_enabled, subscription_price'),
+        supabase.rpc('get_pick_seasons'),
       ]);
-      setPicks((picksRes.data as Pick[]) || []);
+      if (lbRes.error) {
+        setLoadError('Could not load the leaderboard. Please refresh to try again.');
+      }
+      setEntries((lbRes.data as LeaderboardRow[]) || []);
       setProfiles((profilesRes.data as Profile[]) || []);
+      setSeasons(((seasonsRes.data as { season: number }[]) || []).map((s) => String(s.season)));
       setLoading(false);
     }
-    loadPicks();
-  }, []);
+    loadLeaderboard();
+  }, [sportFilter, seasonFilter]);
 
-  const filtered = picks.filter((p) => {
-    if (sportFilter !== 'all' && p.sport_key !== sportFilter) return false;
-    if (seasonFilter !== 'all' && p.season.toString() !== seasonFilter) return false;
+  const filtered = entries.filter((e) => {
+    if (winPctFilter !== 'all') {
+      const min = Number(winPctFilter);
+      return e.win_pct >= min && e.total >= 5;
+    }
     return true;
   });
 
   const profileByUsername = new Map(profiles.map((p) => [p.username, p]));
 
-  const leaderboard = buildLeaderboard(filtered)
+  const leaderboard = filtered
     .filter((entry) => entry.username.toLowerCase().includes(searchQuery.toLowerCase()))
-    .filter((entry) => {
-      if (winPctFilter === 'all') return true;
-      const min = Number(winPctFilter);
-      return entry.winPercentage >= min && entry.total >= 5;
-    })
     .filter((entry) => {
       if (gradedFilter === 'all') return true;
       if (gradedFilter === 'creators') {
@@ -65,7 +89,7 @@ export default function LeaderboardPage() {
       if (pricingFilter === 'over20') return price > 20;
       return true;
     });
-  const seasons = [...new Set(picks.map((p) => p.season.toString()))].sort().reverse();
+  const seasonsList = seasons;
 
   return (
     <div className="p-6 lg:p-8 max-w-5xl mx-auto">
@@ -115,7 +139,7 @@ export default function LeaderboardPage() {
             className="px-4 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm focus:border-gold-400 focus:outline-none"
           >
             <option value="all">All Seasons</option>
-            {seasons.map((s) => (
+            {seasonsList.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
@@ -184,6 +208,10 @@ export default function LeaderboardPage() {
             <div key={i} className="h-16 rounded-xl bg-ink-800 animate-pulse" />
           ))}
         </div>
+      ) : loadError ? (
+        <div className="text-center py-20">
+          <p className="text-error-500 text-lg">{loadError}</p>
+        </div>
       ) : leaderboard.length === 0 ? (
         <div className="text-center py-20">
           <p className="text-ink-400 text-lg">No picks found for these filters.</p>
@@ -229,11 +257,11 @@ export default function LeaderboardPage() {
               </div>
               <div className="col-span-3 md:col-span-2">
                 <span className="font-display font-bold text-white text-sm md:text-base">
-                  {formatRecord({ wins: entry.wins, losses: entry.losses, pushes: entry.pushes, total: entry.total, winPercentage: entry.winPercentage })}
+                  {formatRecord({ wins: entry.wins, losses: entry.losses, pushes: entry.pushes, total: entry.total, winPercentage: entry.win_pct })}
                 </span>
               </div>
               <div className="col-span-3 md:col-span-1">
-                <span className="font-bold text-gold-400">{formatWinPct(entry.winPercentage)}</span>
+                <span className="font-bold text-gold-400">{formatWinPct(entry.win_pct)}</span>
                 <span className="block text-[10px] text-ink-500 font-normal">{entry.total} graded</span>
               </div>
               <div className="hidden md:block col-span-1">

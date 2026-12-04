@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Pick, Transaction, Parlay, PickCreditAccount } from '@/types';
-import { calculateRecord, formatRecord, formatWinPct, formatCurrency, buildLeaderboard, calculateUnits, formatUnits } from '@/lib/utils';
+import type { Pick, Parlay, PickCreditAccount } from '@/types';
+import { calculateRecord, formatRecord, formatWinPct, formatCurrency, calculateUnits, formatUnits } from '@/lib/utils';
 
 interface DashboardCard {
   to: string;
@@ -26,6 +26,12 @@ const cards: DashboardCard[] = [
   { to: '/wallet', icon: Wallet, title: 'Wallet', description: 'View your pick credits, creator earnings, and transaction history. Withdraw earnings anytime.', accent: 'text-gold-400' },
 ];
 
+interface DashboardRankings {
+  top: { username: string; win_pct: number } | null;
+  my_rank: number | null;
+  total_players: number;
+}
+
 export default function DashboardPage() {
   const { profile } = useAuth();
   const [myPicks, setMyPicks] = useState<Pick[]>([]);
@@ -37,49 +43,56 @@ export default function DashboardPage() {
   const [totalPlayers, setTotalPlayers] = useState(0);
   const [myUnits, setMyUnits] = useState(0);
   const [totalUnlocks, setTotalUnlocks] = useState(0);
+  const [followedActivity, setFollowedActivity] = useState<Pick[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadData() {
       if (!profile) return;
-      const [picksRes, acctRes, txRes, parlaysRes, allPicksRes, unlocksRes] = await Promise.all([
+      // Rankings come from a server RPC — previously this page downloaded the
+      // entire picks table on every visit just to find the top handicapper
+      // and the viewer's own rank.
+      const [picksRes, acctRes, txRes, parlaysRes, ranksRes, unlocksRes] = await Promise.all([
         supabase.from('picks').select('*').eq('user_id', profile.user_id).order('submitted_at', { ascending: false }),
         supabase.from('pick_credit_accounts').select('*').eq('user_id', profile.user_id).maybeSingle(),
-        supabase.from('transactions').select('*').eq('user_id', profile.user_id).eq('status', 'available'),
+        supabase.from('transactions').select('amount').eq('user_id', profile.user_id).eq('status', 'available').limit(200),
         supabase.from('parlays').select('*').eq('user_id', profile.user_id).order('submitted_at', { ascending: false }),
-        supabase.from('picks').select('username,result'),
+        supabase.rpc('get_dashboard_rankings'),
         supabase.from('unlocked_picks').select('pick_id', { count: 'exact', head: true }).not('pick_id', 'is', null),
       ]);
 
-      setMyPicks((picksRes.data as Pick[]) || []);
+      // Recent picks from creators the member follows (retention surface)
+      const { data: followed } = await supabase
+        .from('follows')
+        .select('followee_id')
+        .eq('follower_id', profile.user_id);
+      const followeeIds = ((followed as { followee_id: string }[]) || []).map((f) => f.followee_id);
+      if (followeeIds.length > 0) {
+        const { data: recentFollowed } = await supabase
+          .from('picks')
+          .select('id, username, sport_name, away_team, home_team, submitted_at')
+          .in('user_id', followeeIds)
+          .order('submitted_at', { ascending: false })
+          .limit(6);
+        setFollowedActivity((recentFollowed as unknown as Pick[]) || []);
+      } else {
+        setFollowedActivity([]);
+      }
+
+      const myPicksData = (picksRes.data as Pick[]) || [];
+      setMyPicks(myPicksData);
       setCreditAccount(acctRes.data as PickCreditAccount | null);
-      setAvailableEarnings((txRes.data as Transaction[])?.reduce((sum, t) => sum + Number(t.amount), 0) || 0);
+      setAvailableEarnings((txRes.data as { amount: number | string }[])?.reduce((sum, t) => sum + Number(t.amount), 0) || 0);
       setMyParlays((parlaysRes.data as Parlay[]) || []);
       setTotalUnlocks(unlocksRes.count || 0);
 
-      const allPicks = (allPicksRes.data as Pick[]) || [];
-      const userMap = new Map<string, { wins: number; losses: number; pushes: number }>();
-      for (const p of allPicks) {
-        const cur = userMap.get(p.username) || { wins: 0, losses: 0, pushes: 0 };
-        if (p.result === 'WIN') cur.wins++;
-        else if (p.result === 'LOSS') cur.losses++;
-        else if (p.result === 'PUSH') cur.pushes++;
-        userMap.set(p.username, cur);
+      const ranks = (ranksRes.data as unknown as DashboardRankings) || null;
+      if (ranks) {
+        setTopPick(ranks.top ? { username: ranks.top.username, winPct: Number(ranks.top.win_pct) } : null);
+        setMyRank(ranks.my_rank);
+        setTotalPlayers(ranks.total_players || 0);
       }
-      let best: { username: string; winPct: number } | null = null;
-      for (const [username, rec] of userMap) {
-        const decided = rec.wins + rec.losses;
-        if (decided < 5) continue;
-        const pct = (rec.wins / decided) * 100;
-        if (!best || pct > best.winPct) best = { username, winPct: pct };
-      }
-      setTopPick(best);
-
-      const leaderboard = buildLeaderboard(allPicks);
-      const rank = leaderboard.findIndex((e) => e.username === profile?.username);
-      setMyRank(rank >= 0 ? rank + 1 : null);
-      setTotalPlayers(leaderboard.length);
-      setMyUnits(calculateUnits(myPicks));
+      setMyUnits(calculateUnits(myPicksData));
 
       setLoading(false);
     }
@@ -233,6 +246,40 @@ export default function DashboardPage() {
             </span>
           </div>
         </Link>
+      )}
+
+      {/* Followed creators — recent activity */}
+      {followedActivity.length > 0 && (
+        <div className="mt-6 animate-fade-in">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-display font-bold text-white">FROM CREATORS YOU FOLLOW</h3>
+            <Link to="/following" className="text-xs font-semibold text-gold-400 hover:text-gold-300">View all →</Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {followedActivity.slice(0, 4).map((item) => (
+              <Link
+                key={item.id}
+                to={`/profile/${item.username}`}
+                className="flex items-center justify-between p-4 rounded-xl bg-gradient-card border border-ink-700 hover:border-gold-400/30 transition-all"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-gradient-gold flex items-center justify-center font-display font-black text-ink-950 text-sm flex-shrink-0">
+                    {item.username.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white truncate">@{item.username} locked a new pick</div>
+                    <div className="text-xs text-ink-400 truncate">
+                      {item.sport_name} — {item.away_team} @ {item.home_team}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-xs text-ink-500 flex-shrink-0 ml-3">
+                  {new Date(item.submitted_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Empty state nudge */}

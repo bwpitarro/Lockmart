@@ -159,10 +159,13 @@ export default function WalletPage() {
   useEffect(() => {
     async function loadData() {
       if (!profile) return;
+      // Financial history is capped to the latest 100 rows per table and the
+      // payout snapshot loads in parallel — previously every visit downloaded
+      // the full financial history and serialized the payout round trips.
       const [acctRes, purRes, txRes, pickEarnRes, subPayRes] = await Promise.all([
         supabase.from('pick_credit_accounts').select('*').eq('user_id', profile.user_id).maybeSingle(),
-        supabase.from('pick_credit_purchases').select('*').eq('user_id', profile.user_id).order('created_at', { ascending: false }),
-        supabase.from('transactions').select('*').eq('user_id', profile.user_id).order('created_at', { ascending: false }),
+        supabase.from('pick_credit_purchases').select('*').eq('user_id', profile.user_id).order('created_at', { ascending: false }).limit(100),
+        supabase.from('transactions').select('*').eq('user_id', profile.user_id).order('created_at', { ascending: false }).limit(100),
         supabase
           .from('creator_earnings')
           .select(`
@@ -172,8 +175,9 @@ export default function WalletPage() {
             picks!inner(sport_name, away_team, home_team, market, selection, week, season)
           `)
           .eq('user_id', profile.user_id)
-          .order('created_at', { ascending: false }),
-        supabase.from('creator_payouts').select('*').eq('creator_id', profile.user_id).order('created_at', { ascending: false }),
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase.from('creator_payouts').select('*').eq('creator_id', profile.user_id).order('created_at', { ascending: false }).limit(100),
       ]);
 
       setAccount(acctRes.data as PickCreditAccount | null);
@@ -196,17 +200,20 @@ export default function WalletPage() {
 
       setSubPayouts((subPayRes.data as CreatorPayout[]) || []);
 
-      if ((subPayRes.data as CreatorPayout[])?.length > 0) {
-        const subIds = new Set((subPayRes.data as CreatorPayout[]).map((p) => p.subscriber_id));
-        const { data: subProfiles } = await supabase.from('profiles').select('*').in('user_id', Array.from(subIds));
-        const map = new Map<string, Profile>();
-        for (const p of (subProfiles as Profile[]) || []) {
-          map.set(p.user_id, p);
-        }
-        setSubscriberProfiles(map);
+      // Payout snapshot runs in parallel with the profile lookups, not after
+      const subIds = ((subPayRes.data as CreatorPayout[]) || []).map((p) => p.subscriber_id);
+      const [profileRes] = await Promise.all([
+        subIds.length > 0
+          ? supabase.from('profiles').select('*').in('user_id', Array.from(new Set(subIds)))
+          : Promise.resolve({ data: [] as Profile[] | null }),
+        refreshPayoutData(),
+      ]);
+      const map = new Map<string, Profile>();
+      for (const p of (profileRes.data as Profile[]) || []) {
+        map.set(p.user_id, p);
       }
+      setSubscriberProfiles(map);
 
-      await refreshPayoutData();
       setLoading(false);
     }
     loadData();
@@ -282,8 +289,16 @@ export default function WalletPage() {
       setPayoutMessage(`Withdrawal request for ${formatCurrency(amount)} submitted. Your funds are reserved until an administrator reviews it.`);
       setWithdrawAmount('');
       await refreshPayoutData();
-      const txRes = await supabase.from('transactions').select('*').eq('user_id', profile!.user_id).order('created_at', { ascending: false });
-      setTransactions((txRes.data as Transaction[]) || []);
+      // Prepend the new reserved-fee transaction instead of re-downloading the full history
+      const txRes = await supabase
+        .from('transactions')
+        .select('*')
+        .eq('user_id', profile!.user_id)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (txRes.data && txRes.data.length > 0) {
+        setTransactions((prev) => [txRes.data![0] as Transaction, ...prev].slice(0, 100));
+      }
     } finally {
       setWithdrawBusy(false);
     }

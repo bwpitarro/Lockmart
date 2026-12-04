@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { Profile, UserMembership, CreatorSubscription, PickCreditAccount } from '@/types';
-import { calculateAge, nextWednesdayRefresh } from '@/lib/utils';
+import { calculateAge } from '@/lib/utils';
 
 interface AuthContextType {
   session: import('@supabase/supabase-js').Session | null;
@@ -54,14 +54,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // One shared loader — getSession() and onAuthStateChange( INITIAL_SESSION )
+    // both fire on boot, so without the `bootstrapped` guard every cold start
+    // loaded the profile, membership, credits, subscriptions, and eligibility
+    // twice (10 requests instead of 5).
+    let bootstrapped = false;
+    function loadAll(userId: string) {
+      loadProfile(userId);
+      loadMembership(userId);
+      loadCredits(userId);
+      loadSubscriptions(userId);
+      loadEligibility();
+    }
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       if (session) {
-        loadProfile(session.user.id);
-        loadMembership(session.user.id);
-        loadCredits(session.user.id);
-        loadSubscriptions(session.user.id);
-        loadEligibility();
+        bootstrapped = true;
+        loadAll(session.user.id);
       } else {
         setLoading(false);
       }
@@ -69,15 +79,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session);
+      if (event === 'TOKEN_REFRESHED') return; // hourly refresh — no data changed
       if (session) {
+        if (event === 'INITIAL_SESSION' && bootstrapped) return; // already loaded via getSession()
         (async () => {
-          await loadProfile(session.user.id);
-          await loadMembership(session.user.id);
-          await loadCredits(session.user.id);
-          await loadSubscriptions(session.user.id);
-          await loadEligibility();
+          loadAll(session.user.id);
         })();
       } else {
         setProfile(null);
@@ -122,72 +130,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function loadMembership(userId: string) {
+    // Server-side refresh via RPC: the weekly picks reset and declined-payment
+    // zeroing run in one atomic round trip. The client no longer holds UPDATE
+    // rights on membership plan/price/status columns.
+    const { data: refreshedData } = await supabase.rpc('refresh_my_membership');
+    const refreshed = refreshedData as { membership?: unknown } | null;
+    if (refreshed?.membership) {
+      setMembership(refreshed.membership as UserMembership);
+      return;
+    }
     const { data } = await supabase
       .from('user_memberships')
       .select('*')
       .eq('user_id', userId)
       .maybeSingle();
-    const mem = data as UserMembership | null;
-
-    if (mem && mem.status === 'active') {
-      // If payment was declined, user gets no picks until card is updated
-      if (mem.payment_status === 'declined') {
-        if (mem.picks_remaining > 0) {
-          await supabase
-            .from('user_memberships')
-            .update({ picks_remaining: 0 })
-            .eq('user_id', userId);
-          const { data: updated } = await supabase
-            .from('user_memberships')
-            .select('*')
-            .eq('user_id', userId)
-            .maybeSingle();
-          setMembership(updated as UserMembership | null);
-          return;
-        }
-        setMembership(mem);
-        return;
-      }
-
-      const now = new Date();
-      const refreshDue = new Date(mem.next_refresh) <= now;
-
-      if (refreshDue) {
-        const hasPendingChange = !!mem.pending_plan_change;
-        const newPicksPerWeek = hasPendingChange
-          ? mem.pending_plan_change!.picks_per_week
-          : mem.picks_per_week;
-
-        const update: Record<string, unknown> = {
-          picks_remaining: newPicksPerWeek,
-          next_refresh: nextWednesdayRefresh(),
-        };
-
-        if (hasPendingChange) {
-          update.plan_tier = mem.pending_plan_change!.plan_tier;
-          update.billing_type = mem.pending_plan_change!.billing_type;
-          update.price = mem.pending_plan_change!.price;
-          update.picks_per_week = mem.pending_plan_change!.picks_per_week;
-          update.pending_plan_change = null;
-          update.started_at = new Date().toISOString();
-        }
-
-        await supabase
-          .from('user_memberships')
-          .update(update)
-          .eq('user_id', userId);
-
-        const { data: refreshed } = await supabase
-          .from('user_memberships')
-          .select('*')
-          .eq('user_id', userId)
-          .maybeSingle();
-        setMembership(refreshed as UserMembership | null);
-        return;
-      }
-    }
-
-    setMembership(mem);
+    setMembership(data as UserMembership | null);
   }
 
   async function loadEligibility() {
@@ -239,12 +196,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signIn(email: string, password: string) {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) return { error: friendlyAuthError(error.message) };
-    if (data.user) {
-      await loadProfile(data.user.id);
-      await loadMembership(data.user.id);
-      await loadCredits(data.user.id);
-      await loadSubscriptions(data.user.id);
-    }
+    // onAuthStateChange fires for SIGNED_IN and loads everything in parallel;
+    // awaiting here duplicated every request on the sign-in path.
     return { error: null };
   }
 

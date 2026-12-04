@@ -7,6 +7,9 @@ interface OddsApiResponse {
   games: Game[];
   using_mock: boolean;
   error?: string;
+  stale?: boolean;
+  stale_age_minutes?: number;
+  cached?: boolean;
 }
 
 interface PropsApiResponse {
@@ -15,7 +18,7 @@ interface PropsApiResponse {
   error?: string;
 }
 
-export async function fetchLiveOdds(sport?: string): Promise<{ games: Game[]; live: boolean; message?: string }> {
+export async function fetchLiveOdds(sport?: string): Promise<{ games: Game[]; live: boolean; message?: string; stale?: boolean }> {
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData.session?.access_token;
@@ -37,6 +40,15 @@ export async function fetchLiveOdds(sport?: string): Promise<{ games: Game[]; li
 
     if (data.using_mock || data.error) {
       return { games: [], live: false, message: data.error || 'Live odds not configured' };
+    }
+
+    if (data.stale) {
+      return {
+        games: data.games,
+        live: false,
+        stale: true,
+        message: `Showing the most recent odds (about ${data.stale_age_minutes ?? '?'} minutes old) — live odds are temporarily unavailable.`,
+      };
     }
 
     return { games: data.games, live: true };

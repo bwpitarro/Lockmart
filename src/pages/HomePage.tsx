@@ -2,14 +2,23 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { TrendingUp, Lock, ShieldCheck, DollarSign, Trophy, ArrowRight, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import type { Pick, CreatorFund, Profile } from '@/types';
-import { buildLeaderboard, formatRecord, formatWinPct, formatCurrency, formatCurrencyShort } from '@/lib/utils';
+import type { CreatorFund, Profile } from '@/types';
+import { formatRecord, formatWinPct, formatCurrency, formatCurrencyShort } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+
+interface LeaderboardRow {
+  username: string;
+  wins: number;
+  losses: number;
+  pushes: number;
+  total: number;
+  win_pct: number;
+}
 
 export default function HomePage() {
   const navigate = useNavigate();
   const { session, loading: authLoading } = useAuth();
-  const [picks, setPicks] = useState<Pick[]>([]);
+  const [topEntries, setTopEntries] = useState<LeaderboardRow[]>([]);
   const [creatorFund, setCreatorFund] = useState<CreatorFund | null>(null);
   const [topProfiles, setTopProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,12 +31,14 @@ export default function HomePage() {
 
   useEffect(() => {
     async function loadData() {
-      const [picksRes, fundRes] = await Promise.all([
-        supabase.from('picks').select('*'),
+      // Server-side leaderboard aggregation — previously this page downloaded
+      // the entire picks table on every visit just to show 3 entries.
+      const [lbRes, fundRes] = await Promise.all([
+        supabase.rpc('get_leaderboard', { p_sport: 'all', p_season: null, p_min_picks: 0 }),
         supabase.from('creator_fund').select('*').maybeSingle(),
       ]);
 
-      setPicks((picksRes.data as Pick[]) || []);
+      setTopEntries(((lbRes.data as LeaderboardRow[]) || []).slice(0, 3));
       setCreatorFund(fundRes.data as CreatorFund);
 
       // Load a few profiles for leaderboard preview
@@ -41,7 +52,14 @@ export default function HomePage() {
     loadData();
   }, []);
 
-  const leaderboard = buildLeaderboard(picks).slice(0, 3);
+  const leaderboard = topEntries.map((e) => ({
+    username: e.username,
+    wins: e.wins,
+    losses: e.losses,
+    pushes: e.pushes,
+    total: e.total,
+    winPercentage: e.win_pct,
+  }));
 
   return (
     <div className="bg-ink-950">

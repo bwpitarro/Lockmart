@@ -273,17 +273,33 @@ async function recordGrade(
   return true;
 }
 
-async function getCached(key: string): Promise<{ payload: unknown } | null> {
+async function getCached(key: string): Promise<{ payload: unknown; fetched_at: string } | null> {
   const sb = getSupabaseClient();
   if (!sb) return null;
   const cutoff = new Date(Date.now() - CACHE_TTL_MS).toISOString();
   const { data } = await sb
     .from("odds_cache")
-    .select("payload")
+    .select("payload, fetched_at")
     .eq("cache_key", key)
     .gt("fetched_at", cutoff)
     .maybeSingle();
-  return data as { payload: unknown } | null;
+  return data as { payload: unknown; fetched_at: string } | null;
+}
+
+// Serves the previous payload after the TTL has passed — used only when the
+// upstream provider is unreachable, so users see old data labeled stale
+// instead of an empty list.
+async function getStaleCached(key: string): Promise<{ payload: unknown; fetched_at: string } | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data } = await sb
+    .from("odds_cache")
+    .select("payload, fetched_at")
+    .eq("cache_key", key)
+    .order("fetched_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data as { payload: unknown; fetched_at: string } | null;
 }
 
 async function setCached(key: string, payload: unknown): Promise<void> {
@@ -1454,7 +1470,35 @@ Deno.serve(async (req: Request) => {
       sportsToFetch = [sport];
     }
 
+    // A per-sport request may be served from the fresher "all" cache entry —
+    // previously each sport had its own cache key, so one user browsing all
+    // sports and another viewing NFL only triggered two separate upstream
+    // fetches for overlapping data inside the same 5-minute window.
     const gamesCacheKey = `games:${sport}`;
+    const masterCacheKey = "games:all";
+    // Per-sport and event-filtered requests can be served from the fresher
+    // "all" cache instead of spending separate upstream quota. Direct
+    // per-sport cache entries remain the fallback for when only "all" is
+    // stale but a per-sport entry is fresh (rare), and vice versa.
+    if (gamesCacheKey !== masterCacheKey) {
+      const masterCached = await getCached(masterCacheKey);
+      if (masterCached) {
+        const masterData = masterCached.payload as { games: NormalizedGame[]; using_mock: boolean };
+        let masterGames = masterData.games || [];
+        if (sport !== "all") {
+          // Cached games store the LockMart sport key (nfl, nba, ...), so
+          // filter on it directly
+          masterGames = masterGames.filter((g) => g.sport_key === sport);
+        }
+        if (eventFilter) {
+          masterGames = masterGames.filter((g) => g.event_id === eventFilter);
+        }
+        return new Response(
+          JSON.stringify({ games: masterGames, using_mock: false, cached: true }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
 
     // Check cache first
     const cached = await getCached(gamesCacheKey);
@@ -1470,8 +1514,12 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Cache miss — fetch from The Odds API
+    // Cache miss — fetch from The Odds API. A temporary provider outage
+    // serves the previous cache payload marked stale rather than showing
+    // nothing (previously any outage produced an empty games list with no
+    // indication data was old).
     const allGames: NormalizedGame[] = [];
+    let fetchFailures = 0;
 
     for (const sportKey of sportsToFetch) {
       try {
@@ -1480,6 +1528,7 @@ Deno.serve(async (req: Request) => {
 
         if (!response.ok) {
           console.error(`Failed to fetch odds for ${sportKey}: ${response.status}`);
+          fetchFailures++;
           continue;
         }
 
@@ -1489,6 +1538,23 @@ Deno.serve(async (req: Request) => {
         }
       } catch (err) {
         console.error(`Error fetching ${sportKey}:`, err);
+        fetchFailures++;
+      }
+    }
+
+    // Provider outage / total failure: fall back to the last cached payload
+    if (allGames.length === 0 && fetchFailures > 0) {
+      const stale = await getStaleCached(gamesCacheKey);
+      if (stale) {
+        const staleData = stale.payload as { games: NormalizedGame[]; using_mock: boolean };
+        let staleGames = staleData.games || [];
+        if (eventFilter) {
+          staleGames = staleGames.filter((g) => g.event_id === eventFilter);
+        }
+        return new Response(
+          JSON.stringify({ games: staleGames, using_mock: false, cached: true, stale: true, stale_age_minutes: Math.round((Date.now() - new Date(stale.fetched_at).getTime()) / 60000) }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
       }
     }
 

@@ -25,6 +25,11 @@ export default function GamesPage() {
       setGames(liveResult.games);
       setIsLive(true);
       setStatusMessage('');
+    } else if (liveResult.stale && liveResult.games.length > 0) {
+      // Provider outage: show the last known odds clearly labeled as stale
+      setGames(liveResult.games);
+      setIsLive(false);
+      setStatusMessage(liveResult.message || 'Showing recent odds — live odds are temporarily unavailable');
     } else {
       // Fall back to database sample data
       const { data } = await supabase
