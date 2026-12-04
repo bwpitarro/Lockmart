@@ -188,7 +188,7 @@ export default function Sidebar() {
                   </div>
                   <div>
                     <span className="font-semibold text-sm text-white">@{profile.username}</span>
-                    <div className="text-xs text-ink-400">Member</div>
+                    <div className="text-xs text-ink-400">{profile.is_admin ? 'Administrator' : 'Member'}</div>
                   </div>
                 </div>
               </Link>

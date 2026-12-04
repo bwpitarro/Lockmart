@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, Instagram, Twitter, Copy, Check, Lock } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { calculateRecord, formatRecord, formatWinPct } from '@/lib/utils';
 import type { Pick, Game } from '@/types';
 import Logo from './Logo';
 
@@ -11,12 +13,42 @@ interface ShareModalProps {
 
 export default function ShareModal({ pick, game, onClose }: ShareModalProps) {
   const [copied, setCopied] = useState(false);
-  const shareUrl = `lockmart.com/pick/${pick.id}`;
+  const [record, setRecord] = useState<{ wins: number; losses: number; pushes: number; total: number; winPercentage: number } | null>(null);
+  const shareUrl = `${window.location.origin}/pick/${pick.id}`;
 
-  function handleCopy() {
-    navigator.clipboard.writeText(shareUrl);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.from('picks').select('*').eq('user_id', pick.user_id);
+      if (!cancelled && data) setRecord(calculateRecord(data as Pick[]));
+    })();
+    return () => { cancelled = true; };
+  }, [pick.user_id]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const el = document.createElement('textarea');
+      el.value = shareUrl;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  function openShare(platform: 'instagram' | 'twitter') {
+    const text = encodeURIComponent(`Check out my locked pick: ${pick.away_team} vs ${pick.home_team} — only on LockMart`);
+    if (platform === 'twitter') {
+      window.open(`https://twitter.com/intent/tweet?text=${text}&url=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer');
+    } else {
+      // Instagram has no web share intent — open the app site and copy the link
+      handleCopy();
+      window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+    }
   }
 
   return (
@@ -100,8 +132,8 @@ export default function ShareModal({ pick, game, onClose }: ShareModalProps) {
                   <span className="text-gold-400 text-sm">✓</span>
                 </div>
                 <div className="flex items-center justify-center gap-4 text-sm">
-                  <span className="text-white font-bold">Record: —</span>
-                  <span className="text-gold-400 font-bold">Win%: —</span>
+                  <span className="text-white font-bold">Record: {record ? formatRecord(record) : '—'}</span>
+                  <span className="text-gold-400 font-bold">Win%: {record ? formatWinPct(record.winPercentage) : '—'}</span>
                 </div>
               </div>
 
@@ -138,11 +170,11 @@ export default function ShareModal({ pick, game, onClose }: ShareModalProps) {
 
           {/* Share buttons */}
           <div className="grid grid-cols-2 gap-3">
-            <button className="flex items-center justify-center gap-2 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white font-semibold hover:border-gold-400/30 transition-all">
+            <button onClick={() => openShare('instagram')} className="flex items-center justify-center gap-2 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white font-semibold hover:border-gold-400/30 transition-all">
               <Instagram size={20} className="text-gold-400" />
               Instagram
             </button>
-            <button className="flex items-center justify-center gap-2 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white font-semibold hover:border-gold-400/30 transition-all">
+            <button onClick={() => openShare('twitter')} className="flex items-center justify-center gap-2 py-3 rounded-xl bg-ink-800 border border-ink-700 text-white font-semibold hover:border-gold-400/30 transition-all">
               <Twitter size={20} className="text-gold-400" />
               X / Twitter
             </button>

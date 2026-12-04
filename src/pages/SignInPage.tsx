@@ -43,7 +43,7 @@ export default function SignInPage() {
       return;
     }
 
-    navigate(profile?.is_admin ? '/admin' : '/dashboard');
+    navigate('/dashboard');
   }
 
   return (
@@ -105,14 +105,10 @@ export default function SignInPage() {
           </Link>
         </div>
 
-        <div className="mt-8 p-4 rounded-xl bg-ink-800/50 border border-ink-700">
-          <p className="text-xs font-semibold text-ink-300 mb-2">DEMO ACCOUNTS</p>
-          <div className="space-y-1 text-xs text-ink-400">
-            <p>SharpShooter — sharpshooter@lockmart.com</p>
-            <p>GridironGuru — gridironguru@lockmart.com</p>
-            <p>SaintsSharp — saintssharp@lockmart.com</p>
-            <p className="mt-1 text-ink-500">Password for all: PrototypePass123!</p>
-          </div>
+        <div className="mt-4 text-center text-sm">
+          <Link to="/reset-password" className="text-ink-400 hover:text-gold-400 font-semibold transition-colors">
+            Forgot your password?
+          </Link>
         </div>
 
         <div className="mt-6 flex items-center justify-center gap-2 text-xs text-ink-500">

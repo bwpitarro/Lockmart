@@ -180,12 +180,12 @@ export default function HomePage() {
 
           <div className="my-10">
             <div className="font-display font-black text-6xl md:text-8xl text-gradient-gold text-shadow-gold tabular-nums">
-              {creatorFund ? formatCurrencyShort(creatorFund.total_balance) : '$127,450'}
+              {creatorFund ? formatCurrencyShort(creatorFund.total_balance) : '—'}
             </div>
             <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-success-500/10 border border-success-500/20">
               <TrendingUp size={18} className="text-success-500" />
               <span className="font-bold text-success-500">
-                + {formatCurrencyShort(creatorFund?.monthly_addition || 2340)} THIS MONTH
+                {creatorFund ? `+ ${formatCurrencyShort(creatorFund.monthly_addition)} THIS MONTH` : 'GROWING EVERY MONTH'}
               </span>
             </div>
           </div>

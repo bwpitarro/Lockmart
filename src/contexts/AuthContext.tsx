@@ -12,6 +12,8 @@ interface AuthContextType {
   loading: boolean;
   signUp: (email: string, password: string, metadata: Record<string, unknown>) => Promise<{ error: string | null }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  resetPassword: (email: string) => Promise<{ error: string | null }>;
+  updatePassword: (password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshMembership: () => Promise<void>;
@@ -31,6 +33,16 @@ export interface EligibilitySnapshot {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function friendlyAuthError(message: string): string {
+  if (message.includes('Invalid login credentials')) return 'Incorrect email or password. Please try again.';
+  if (message.includes('already registered')) return 'An account with this email already exists. Try signing in instead.';
+  if (message.includes('rate limit') || message.includes('Too many requests')) return 'Too many attempts. Please wait a moment and try again.';
+  if (message.includes('Email not confirmed')) return 'Please confirm your email address before signing in.';
+  if (message.includes('Password should be')) return message; // Supabase wording is already user-friendly
+  if (message.includes('valid email')) return 'Please enter a valid email address.';
+  return 'Something went wrong. Please try again.';
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<import('@supabase/supabase-js').Session | null>(null);
@@ -194,7 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       options: { data: metadata },
     });
 
-    if (error) return { error: error.message };
+    if (error) return { error: friendlyAuthError(error.message) };
 
     if (data.user) {
       const username = metadata.username as string;
@@ -211,7 +223,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (profileError) {
-        return { error: profileError.message };
+        if (profileError.code === '23505' || profileError.message.includes('duplicate key')) {
+          return { error: 'That username is already taken. Please choose another.' };
+        }
+        return { error: 'Could not create your profile. Please try again.' };
       }
 
       await supabase.rpc('grant_signup_credits');
@@ -223,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signIn(email: string, password: string) {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message };
+    if (error) return { error: friendlyAuthError(error.message) };
     if (data.user) {
       await loadProfile(data.user.id);
       await loadMembership(data.user.id);
@@ -231,6 +246,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await loadSubscriptions(data.user.id);
     }
     return { error: null };
+  }
+
+  async function resetPassword(email: string) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    return { error: error ? friendlyAuthError(error.message) : null };
+  }
+
+  async function updatePassword(password: string) {
+    const { error } = await supabase.auth.updateUser({ password });
+    return { error: error ? friendlyAuthError(error.message) : null };
   }
 
   async function signOut() {
@@ -276,7 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, profile, membership, creditAccount, subscriptions, loading, signUp, signIn, signOut, refreshProfile, refreshMembership, refreshCredits, refreshSubscriptions, isSubscribedTo, eligibility, refreshEligibility }}>
+    <AuthContext.Provider value={{ session, profile, membership, creditAccount, subscriptions, loading, signUp, signIn, resetPassword, updatePassword, signOut, refreshProfile, refreshMembership, refreshCredits, refreshSubscriptions, isSubscribedTo, eligibility, refreshEligibility }}>
       {children}
     </AuthContext.Provider>
   );

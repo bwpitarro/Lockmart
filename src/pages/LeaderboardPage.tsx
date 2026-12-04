@@ -140,7 +140,7 @@ export default function LeaderboardPage() {
               <div className="col-span-3 md:col-span-1">
                 <span className="font-bold text-gold-400">{formatWinPct(entry.winPercentage)}</span>
               </div>
-              <div className="col-span-3 md:col-span-1">
+              <div className="hidden md:block col-span-1">
                 <span className={`font-display font-bold text-sm md:text-base ${entry.units > 0 ? 'text-success-500' : entry.units < 0 ? 'text-error-500' : 'text-ink-300'}`}>
                   {formatUnits(entry.units)}u
                 </span>

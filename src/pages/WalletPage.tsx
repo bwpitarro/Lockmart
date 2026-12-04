@@ -144,6 +144,9 @@ export default function WalletPage() {
       supabase.from('payout_requests').select('*').eq('creator_id', profile.user_id).order('requested_at', { ascending: false }),
       supabase.functions.invoke('stripe-connect', { method: 'GET' }),
     ]);
+    if (sumRes.error) {
+      setPayoutError('Could not load your payout summary. Please refresh.');
+    }
     if (sumRes.data) setSummary(sumRes.data as unknown as PayoutSummary);
     setPayoutRequests((reqRes.data as PayoutRequestRow[]) || []);
     if (!connRes.error && connRes.data) {
@@ -232,10 +235,11 @@ export default function WalletPage() {
       });
       if (error || !data?.url) {
         setPayoutError('Could not open Stripe onboarding. Please try again shortly.');
-      } else {
-        window.location.href = data.url;
         return;
       }
+      window.location.href = data.url;
+    } catch {
+      setPayoutError('Could not open Stripe onboarding. Please check your connection and try again.');
     } finally {
       setConnectBusy(false);
     }
@@ -511,10 +515,10 @@ export default function WalletPage() {
             <div className="text-xs text-ink-400 font-semibold uppercase mb-2">Withdrawal history</div>
             <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-thin">
               {payoutRequests.map((r) => (
-                <div key={r.id} className="flex items-center justify-between p-2.5 rounded-lg bg-ink-800/50 text-xs">
-                  <div>
+                <div key={r.id} className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-ink-800/50 text-xs">
+                  <div className="min-w-0 flex-1">
                     <span className="font-bold text-white">{formatCurrency(Number(r.amount))}</span>
-                    <span className="text-ink-400 ml-2">{formatDateTime(r.requested_at)}</span>
+                    <span className="text-ink-400 sm:ml-2 block sm:inline">{formatDateTime(r.requested_at)}</span>
                     {r.stripe_payout_reference && (
                       <span className="text-ink-500 ml-2" title={`Stripe reference: ${r.stripe_payout_reference}`}>
                         ref {r.stripe_payout_reference.slice(0, 12)}…

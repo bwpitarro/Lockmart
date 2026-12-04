@@ -123,7 +123,7 @@ export default function MembershipPage() {
 
     if (error) {
       setAutoRecharge(!newValue);
-      setErrorMessage(error.message);
+      setErrorMessage('Could not update auto-recharge. Please try again.');
       return;
     }
 
@@ -140,7 +140,7 @@ export default function MembershipPage() {
       .eq('user_id', profile.user_id);
 
     if (error) {
-      setErrorMessage(error.message);
+      setErrorMessage('Could not change the auto-recharge bundle. Please try again.');
       return;
     }
 

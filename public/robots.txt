@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /wallet
+Disallow: /settings
+Disallow: /my-picks
+Disallow: /my-parlays
+Disallow: /my-unlocked
+Disallow: /subscriptions
+Disallow: /membership
+
+# Locked pick content is paywalled and must not be indexed
+User-agent: *
+Disallow: /pick/

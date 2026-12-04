@@ -36,14 +36,14 @@ export default function ParlayBuilder() {
           sport_keys: sportKeys,
           season,
           week,
-          share_url: `/parlay/${Date.now()}`,
+          share_url: '',
           locked: false,
         })
         .select()
         .single();
 
       if (parlayErr || !parlay) {
-        setError(parlayErr?.message || 'Failed to create parlay');
+        setError('Could not create the parlay. Please try again.');
         setSubmitting(false);
         return;
       }
@@ -69,7 +69,7 @@ export default function ParlayBuilder() {
       const { error: legsErr } = await supabase.from('parlay_legs').insert(legs);
 
       if (legsErr) {
-        setError(legsErr.message);
+        setError('Parlay created but saving its legs failed. Your picks are safe on My Parlays — refresh to check them.');
         setSubmitting(false);
         return;
       }
@@ -82,8 +82,8 @@ export default function ParlayBuilder() {
         setSuccess(false);
         closeBuilder();
       }, 2000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit parlay');
+    } catch {
+      setError('Failed to submit parlay. Please try again.');
       setSubmitting(false);
     }
   }

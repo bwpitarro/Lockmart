@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 interface LogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -13,6 +13,8 @@ const sizeMap = {
 };
 
 export default function Logo({ size = 'md', linked = false }: LogoProps) {
+  const location = useLocation();
+  const isProtectedPage = !['/', '/signup', '/signin', '/reset-password'].includes(location.pathname);
   const s = sizeMap[size];
   const content = (
     <div className="flex items-center gap-2 select-none">
@@ -41,7 +43,7 @@ export default function Logo({ size = 'md', linked = false }: LogoProps) {
   );
 
   if (linked) {
-    return <Link to="/dashboard">{content}</Link>;
+    return <Link to={isProtectedPage ? '/dashboard' : '/'}>{content}</Link>;
   }
   return content;
 }

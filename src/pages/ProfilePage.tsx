@@ -34,6 +34,7 @@ export default function ProfilePage() {
   const [editPrice, setEditPrice] = useState('');
   const [editBio, setEditBio] = useState('');
   const [savingCreator, setSavingCreator] = useState(false);
+  const [creatorError, setCreatorError] = useState('');
 
   useEffect(() => {
     async function loadData() {
@@ -238,7 +239,7 @@ export default function ProfilePage() {
         setFollowersCount((c) => c + 1);
       }
     } catch {
-      // ignore — button state stays as-is
+      setUnlockError('Could not update follow status. Please try again.');
     } finally {
       setFollowActionLoading(false);
     }
@@ -285,8 +286,8 @@ export default function ProfilePage() {
 
       setProfile({ ...profile, avatar_url: avatarUrl });
       await refreshProfile();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to upload image.');
+    } catch {
+      setUploadError('Failed to upload image. Please try a smaller file.');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -303,8 +304,10 @@ export default function ProfilePage() {
   async function handleSaveCreator() {
     if (!myProfile || !profile) return;
     setSavingCreator(true);
+    setCreatorError('');
     const price = parseFloat(editPrice);
     if (isNaN(price) || price < 0.99 || price > 999) {
+      setCreatorError('Enter a price between $0.99 and $999.');
       setSavingCreator(false);
       return;
     }
@@ -317,10 +320,13 @@ export default function ProfilePage() {
       })
       .eq('user_id', myProfile.user_id);
 
-    if (!error) {
-      setProfile({ ...profile, subscription_price: price, subscription_bio: editBio, is_creator_enabled: true });
-      await refreshProfile();
+    if (error) {
+      setCreatorError('Could not save your creator settings. Please try again.');
+      setSavingCreator(false);
+      return;
     }
+    setProfile({ ...profile, subscription_price: price, subscription_bio: editBio, is_creator_enabled: true });
+    await refreshProfile();
     setSavingCreator(false);
     setEditingCreator(false);
   }
@@ -328,15 +334,19 @@ export default function ProfilePage() {
   async function handleDisableCreator() {
     if (!myProfile || !profile) return;
     setSavingCreator(true);
+    setCreatorError('');
     const { error } = await supabase
       .from('profiles')
       .update({ is_creator_enabled: false })
       .eq('user_id', myProfile.user_id);
 
-    if (!error) {
-      setProfile({ ...profile, is_creator_enabled: false });
-      await refreshProfile();
+    if (error) {
+      setCreatorError('Could not disable creator subscriptions. Please try again.');
+      setSavingCreator(false);
+      return;
     }
+    setProfile({ ...profile, is_creator_enabled: false });
+    await refreshProfile();
     setSavingCreator(false);
     setEditingCreator(false);
   }
@@ -759,6 +769,12 @@ export default function ProfilePage() {
                   <X size={20} />
                 </button>
               </div>
+
+              {creatorError && (
+                <div className="mb-4 p-3 rounded-lg bg-error-500/10 border border-error-500/20">
+                  <p className="text-sm text-error-500">{creatorError}</p>
+                </div>
+              )}
 
               <div className="mb-4">
                 <label className="block text-xs font-bold text-ink-400 uppercase mb-2">Monthly Subscription Price ($)</label>

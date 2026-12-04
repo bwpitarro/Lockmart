@@ -258,6 +258,33 @@ export default function AdminPage() {
     loadPayouts();
   }
 
+  async function handleCopyFlagAction(flagId: string, action: 'confirm_legitimate' | 'confirm_copied' | 'warn_user' | 'suspend_user') {
+    const notes = window.prompt(
+      action === 'suspend_user'
+        ? 'Suspending restricts the flagged user and preserves all their data. Enter a reason (required):'
+        : 'Enter a note for this review action (required):',
+      ''
+    );
+    if (!notes || notes.trim().length < 3) {
+      setPayoutError('A note of at least 3 characters is required.');
+      return;
+    }
+    const { error } = await supabase.rpc('admin_review_copy_flag', {
+      p_flag_id: flagId,
+      p_action: action,
+      p_notes: notes.trim(),
+    });
+    if (error) {
+      if (error.message.includes('NOT_AUTHORIZED')) setPayoutError('Admin access required.');
+      else if (error.message.includes('REASON_REQUIRED')) setPayoutError('A note of at least 3 characters is required.');
+      else setPayoutError('The action failed. Please refresh and try again.');
+      return;
+    }
+    setPayoutError('');
+    const { data } = await supabase.from('pick_copy_flags').select('*');
+    setCopyFlags((data as PickCopyFlag[]) || []);
+  }
+
   function loadCompliance() {
     if (complianceLoading) return;
     setComplianceLoading(true);
@@ -883,19 +910,20 @@ export default function AdminPage() {
       {/* FINANCIALS */}
       {tab === 'financials' && (() => {
         // Ledger-derived figures (source of truth), not estimates
-        const creditSales = purchasesAgg.gross_credit_sales;
-        const stripeFeesActual = purchasesAgg.stripe_fees; // from subscription_period_fees (actual Stripe fee data)
-        const netSubRevenue = purchasesAgg.net_subscription_revenue;
-        const creatorSubAlloc = purchasesAgg.creator_subscription_allocations;
-        const lockmartSubRevenue = purchasesAgg.platform_subscription_revenue;
-        const unlockEarningsTotal = purchasesAgg.unlock_earnings;
-        const fundBalance = purchasesAgg.fund_balance;
-        const fundContributions = purchasesAgg.fund_contributions;
-        const outstandingCreatorLiability = purchasesAgg.outstanding_liability; // available + reserved, unpaid
-        const reservedWithdrawals = purchasesAgg.reserved_withdrawals;
-        const completedPayouts = purchasesAgg.paid_withdrawals;
-        const failedRejectedPayouts = purchasesAgg.failed_or_rejected;
-        const refundTotals = purchasesAgg.refund_totals;
+        const report = (financialReport || {}) as Record<string, number>;
+        const creditSales = Number(report.gross_credit_sales || 0);
+        const stripeFeesActual = Number(report.stripe_fees || 0); // from subscription_period_fees (actual Stripe fee data)
+        const netSubRevenue = Number(report.net_subscription_revenue || 0);
+        const creatorSubAlloc = Number(report.creator_subscription_allocations || 0);
+        const lockmartSubRevenue = Number(report.platform_subscription_revenue || 0);
+        const unlockEarningsTotal = Number(report.unlock_earnings || 0);
+        const fundBalance = Number(report.fund_balance || 0);
+        const fundContributions = Number(report.fund_contributions || 0);
+        const outstandingCreatorLiability = Number(report.outstanding_liability || 0); // available + reserved, unpaid
+        const reservedWithdrawals = Number(report.reserved_withdrawals || 0);
+        const completedPayouts = Number(report.paid_withdrawals || 0);
+        const failedRejectedPayouts = Number(report.failed_or_rejected || 0);
+        const refundTotals = Number(report.refund_totals || 0);
 
         const activeMemberships = memberships.filter((m) => m.status === 'active');
         const monthlyMembers = activeMemberships.filter((m) => m.billing_type === 'monthly');
@@ -1448,9 +1476,8 @@ export default function AdminPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <StatBox label="Picks Shared" value={String(picks.filter((p) => p.share_url).length)} />
-            <StatBox label="Total Clicks" value="12,847" />
-            <StatBox label="Registrations" value="1,142" />
-            <StatBox label="Paid Members" value="286" accent="gold" />
+            <StatBox label="Unlocked Picks" value={String(picks.filter((p) => p.result !== 'pending').length)} accent="gold" />
+            <StatBox label="Copy Flags" value={String(copyFlags.length)} accent="warning" />
           </div>
           <div className="p-5 rounded-xl bg-gradient-card border border-ink-700">
             <h3 className="font-display font-bold text-white mb-3">TOP SHARED PICKS</h3>
@@ -1462,11 +1489,14 @@ export default function AdminPage() {
                     <div className="text-xs text-ink-400">{pick.away_team} vs {pick.home_team} — {pick.sport_name}</div>
                   </div>
                   <div className="text-right text-sm">
-                    <div className="text-gold-400 font-bold">{Math.floor(Math.random() * 5000 + 500)} clicks</div>
-                    <div className="text-ink-400 text-xs">{Math.floor(Math.random() * 50 + 5)} unlocks</div>
+                    <div className="text-gold-400 font-bold">{pick.sport_name}</div>
+                    <div className="text-ink-400 text-xs">{pick.result || 'pending'}</div>
                   </div>
                 </div>
               ))}
+              {picks.filter((p) => p.share_url).length === 0 && (
+                <p className="text-ink-400 text-sm">No picks shared yet.</p>
+              )}
             </div>
           </div>
         </div>
@@ -1553,10 +1583,10 @@ export default function AdminPage() {
                   </div>
                   <div className="mt-3 p-2 rounded-lg bg-ink-800/50 text-xs text-ink-300">{flag.match_detail}</div>
                   <div className="flex gap-2 mt-3">
-                    <button className="px-3 py-1.5 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all">Confirm Legitimate</button>
-                    <button className="px-3 py-1.5 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all">Confirm Copied</button>
-                    <button className="px-3 py-1.5 rounded-lg bg-ink-700 text-ink-300 text-xs font-bold hover:text-white transition-all">Warn User</button>
-                    <button className="px-3 py-1.5 rounded-lg bg-ink-700 text-ink-300 text-xs font-bold hover:text-white transition-all">Suspend</button>
+                    <button onClick={() => handleCopyFlagAction(flag.id, 'confirm_legitimate')} className="px-3 py-1.5 rounded-lg bg-success-500/20 text-success-500 text-xs font-bold hover:bg-success-500/30 transition-all">Confirm Legitimate</button>
+                    <button onClick={() => handleCopyFlagAction(flag.id, 'confirm_copied')} className="px-3 py-1.5 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all">Confirm Copied</button>
+                    <button onClick={() => handleCopyFlagAction(flag.id, 'warn_user')} className="px-3 py-1.5 rounded-lg bg-ink-700 text-ink-300 text-xs font-bold hover:text-white transition-all">Warn User</button>
+                    <button onClick={() => handleCopyFlagAction(flag.id, 'suspend_user')} className="px-3 py-1.5 rounded-lg bg-error-500/20 text-error-500 text-xs font-bold hover:bg-error-500/30 transition-all">Suspend</button>
                   </div>
                 </div>
               ))}

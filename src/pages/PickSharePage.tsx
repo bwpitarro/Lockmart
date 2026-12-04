@@ -5,7 +5,6 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Pick, Game, Profile } from '@/types';
 import { calculateRecord, formatRecord, formatWinPct } from '@/lib/utils';
-
 export default function PickSharePage() {
   const { pickId } = useParams<{ pickId: string }>();
   const { session, profile, creditAccount, refreshCredits } = useAuth();

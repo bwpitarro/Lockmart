@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { type ReactNode } from 'react';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ParlayProvider } from '@/contexts/ParlayContext';
@@ -8,6 +8,7 @@ import ParlayBuilder from '@/components/ParlayBuilder';
 import HomePage from '@/pages/HomePage';
 import SignUpPage from '@/pages/SignUpPage';
 import SignInPage from '@/pages/SignInPage';
+import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import GamesPage from '@/pages/GamesPage';
 import GameDetailPage from '@/pages/GameDetailPage';
 import LeaderboardPage from '@/pages/LeaderboardPage';
@@ -50,6 +51,84 @@ function PublicRoute({ children }: { children: ReactNode }) {
   return <PublicLayout>{children}</PublicLayout>;
 }
 
+function SettingsPage() {
+  const { profile, signOut } = useAuth();
+  return (
+    <div className="p-6 lg:p-8 max-w-3xl mx-auto">
+        <h1 className="font-display font-black text-4xl text-white mb-2">SETTINGS</h1>
+        <p className="text-ink-300 mb-8">Manage your account.</p>
+        <div className="space-y-3">
+          <div className="p-5 rounded-xl bg-gradient-card border border-ink-700 flex items-center justify-between gap-4">
+            <div>
+              <div className="font-semibold text-white">Account</div>
+              <p className="text-sm text-ink-400">Signed in as {profile?.email || '—'}</p>
+            </div>
+          </div>
+          <Link to={`/profile/${profile?.username || ''}`} className="block p-5 rounded-xl bg-gradient-card border border-ink-700 hover:border-gold-400/30 transition-all">
+            <div className="font-semibold text-white">Profile & Creator Settings</div>
+            <p className="text-sm text-ink-400">Edit your bio, photo, and creator subscription pricing.</p>
+          </Link>
+          <Link to="/membership" className="block p-5 rounded-xl bg-gradient-card border border-ink-700 hover:border-gold-400/30 transition-all">
+            <div className="font-semibold text-white">Picks & Billing</div>
+            <p className="text-sm text-ink-400">Buy credits, manage auto-recharge, and review purchase history.</p>
+          </Link>
+          <Link to="/wallet" className="block p-5 rounded-xl bg-gradient-card border border-ink-700 hover:border-gold-400/30 transition-all">
+            <div className="font-semibold text-white">Wallet & Payouts</div>
+            <p className="text-sm text-ink-400">Track earnings and manage withdrawal requests.</p>
+          </Link>
+          <button
+            onClick={() => signOut()}
+            className="w-full p-5 rounded-xl bg-ink-800 border border-ink-700 text-left hover:border-error-500/40 transition-all"
+          >
+            <div className="font-semibold text-error-500">Log Out</div>
+            <p className="text-sm text-ink-400">Sign out of LockMart on this device.</p>
+          </button>
+        </div>
+    </div>
+  );
+}
+
+function HelpPage() {
+  return (
+    <div className="p-6 lg:p-8 max-w-3xl mx-auto">
+        <h1 className="font-display font-black text-4xl text-white mb-2">HELP</h1>
+        <p className="text-ink-300 mb-8">Frequently asked questions.</p>
+        <div className="space-y-3">
+          {[
+            {
+              q: 'How do pick credits work?',
+              a: 'Pick credits never expire. One credit unlocks one pick (or one parlay). Buy bundles on the Buy Picks page, or turn on auto-recharge so you never run out mid-game.',
+            },
+            {
+              q: 'How do creators earn?',
+              a: 'Every time a paying member unlocks one of your picks, you earn from the Creator Fund. Subscribe to other creators and 80% of their subscription goes to them. Withdraw earnings from your Wallet once your payout account is connected.',
+            },
+            {
+              q: 'Can I edit a pick after submitting it?',
+              a: 'Yes — until someone unlocks it or the game begins, whichever comes first. After that, picks are locked and graded on the final result.',
+            },
+            {
+              q: 'Is LockMart a sportsbook?',
+              a: 'No. LockMart never accepts wagers, facilitates betting, or holds betting funds. Picks are opinion and commentary only. 18+ only, and availability varies by state.',
+            },
+            {
+              q: 'What if I have a problem with a purchase?',
+              a: 'Contact support from the email on your account receipt. Refund requests are reviewed case-by-case by our team; completed pick purchases are generally final.',
+            },
+          ].map((item, i) => (
+            <details key={i} className="p-5 rounded-xl bg-gradient-card border border-ink-700 group">
+              <summary className="font-semibold text-white cursor-pointer list-none flex items-center justify-between">
+                {item.q}
+                <span className="text-gold-400 text-sm">+</span>
+              </summary>
+              <p className="text-sm text-ink-400 mt-3 leading-relaxed">{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+  );
+}
+
 function AppRoutes() {
   return (
     <Routes>
@@ -57,6 +136,7 @@ function AppRoutes() {
       <Route path="/" element={<PublicRoute><HomePage /></PublicRoute>} />
       <Route path="/signup" element={<PublicRoute><SignUpPage /></PublicRoute>} />
       <Route path="/signin" element={<PublicRoute><SignInPage /></PublicRoute>} />
+      <Route path="/reset-password" element={<PublicRoute><ResetPasswordPage /></PublicRoute>} />
       <Route path="/pick/:pickId" element={<PickSharePage />} />
 
       {/* Protected routes */}
@@ -74,9 +154,8 @@ function AppRoutes() {
       <Route path="/membership" element={<ProtectedRoute><MembershipPage /></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
 
-      {/* Settings and Help placeholders */}
-      <Route path="/settings" element={<ProtectedRoute><div className="p-8 text-center"><h1 className="font-display font-black text-3xl text-white mb-4">Settings</h1><p className="text-ink-400">Settings page coming soon.</p></div></ProtectedRoute>} />
-      <Route path="/help" element={<ProtectedRoute><div className="p-8 text-center"><h1 className="font-display font-black text-3xl text-white mb-4">Help</h1><p className="text-ink-400">Help center coming soon.</p></div></ProtectedRoute>} />
+      <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+      <Route path="/help" element={<ProtectedRoute><HelpPage /></ProtectedRoute>} />
 
       {/* Catch-all */}
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -446,7 +446,7 @@ export default function GameDetailPage() {
         week: game.week,
         locked: false,
         copy_status: 'NORMAL',
-        share_url: `/pick/${Date.now()}`,
+        share_url: '',
         units: pickUnits,
       };
 
@@ -457,7 +457,7 @@ export default function GameDetailPage() {
         .single();
 
       if (insertError) {
-        setError(insertError.message);
+        setError('Could not lock your pick. Please try again.');
         setSubmitting(false);
         return;
       }
@@ -510,6 +510,8 @@ export default function GameDetailPage() {
     } else if (error?.message?.includes('PLATFORM_UNAVAILABLE')) {
       setUnlockError('LockMart is temporarily unavailable. Please try again later.');
     } else if (error) {
+      setUnlockError('Could not unlock this pick. Please try again.');
+    } else if (data && !data.ok) {
       setUnlockError('Could not unlock this pick. Please try again.');
     }
     setUnlockingPickId(null);
