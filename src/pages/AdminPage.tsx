@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity, LifeBuoy, Gauge, Megaphone } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity, LifeBuoy, Gauge, Megaphone, Brain } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
@@ -10,9 +10,10 @@ import AdminSystemHealth from '@/components/AdminSystemHealth';
 import AdminSupportQueue from '@/components/AdminSupportQueue';
 import AdminOpsDashboard from '@/components/AdminOpsDashboard';
 import AdminMarketingHub from '@/components/AdminMarketingHub';
+import AdminIntelligence from '@/components/admin/AdminIntelligence';
 import type { GrowthMetrics } from '@/types';
 
-type AdminTab = 'overview' | 'system' | 'ops' | 'support' | 'marketing' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'intelligence' | 'system' | 'ops' | 'support' | 'marketing' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -338,6 +339,7 @@ export default function AdminPage() {
 
   const tabs: { key: AdminTab; label: string; icon: typeof Users }[] = [
     { key: 'overview', label: 'Overview', icon: BarChart3 },
+    { key: 'intelligence', label: 'Intelligence', icon: Brain },
     { key: 'system', label: 'System', icon: Activity },
     { key: 'support', label: 'Support', icon: LifeBuoy },
     { key: 'ops', label: 'Ops', icon: Gauge },
@@ -421,6 +423,9 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* INTELLIGENCE (Phase 13) */}
+      {tab === 'intelligence' && <AdminIntelligence />}
 
       {/* SYSTEM (Phase 8) */}
       {tab === 'system' && <AdminSystemHealth />}

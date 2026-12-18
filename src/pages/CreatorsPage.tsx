@@ -1,27 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, Search, Filter, Flame, Unlock, TrendingUp } from 'lucide-react';
+import { Users, Search, Filter, Flame, Unlock, Info } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatRecord, formatWinPct, formatCurrency } from '@/lib/utils';
 
 interface CreatorRow {
+  user_id: string;
   username: string;
-  subscription_price: number | string;
-  subscription_bio: string | null;
-  avatar_url: string | null;
+  display_name: string | null;
+  sports_specialties: string[] | null;
   is_verified: boolean;
+  graded_picks: number;
   wins: number;
   losses: number;
   pushes: number;
-  total: number;
-  win_pct: number;
-  units: number;
-  streak: number;
-  streak_type: string;
+  win_pct: number | null;
   unlocks_earned: number;
+  subscription_price: number | string;
+  subscription_bio: string | null;
+  last_graded_at: string | null;
 }
 
-type SortKey = 'win_pct' | 'units' | 'picks' | 'price_low' | 'price_high' | 'unlocks';
+type SortKey = 'win_pct' | 'units' | 'picks' | 'price_low' | 'price_high' | 'unlocks' | 'recent' | 'consistent';
 
 const SPORTS = [
   { key: 'all', label: 'All Sports' },
@@ -33,13 +33,23 @@ const SPORTS = [
 ];
 
 const SORTS: Array<{ key: SortKey; label: string }> = [
-  { key: 'win_pct', label: 'Best win %' },
-  { key: 'units', label: 'Most units' },
-  { key: 'picks', label: 'Most picks' },
+  { key: 'recent', label: 'Recently active' },
+  { key: 'win_pct', label: 'Best win % (5+ graded)' },
+  { key: 'consistent', label: 'Most consistently active' },
+  { key: 'picks', label: 'Most graded picks' },
   { key: 'unlocks', label: 'Most unlocked' },
   { key: 'price_low', label: 'Price: low to high' },
   { key: 'price_high', label: 'Price: high to low' },
 ];
+
+const SPORT_LABELS: Record<string, string> = {
+  nfl: 'NFL', ncaa: 'NCAA', nba: 'NBA', mlb: 'MLB', nhl: 'NHL',
+};
+
+function daysSince(iso: string | null): number {
+  if (!iso) return 9999;
+  return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+}
 
 export default function CreatorsPage() {
   const [creators, setCreators] = useState<CreatorRow[]>([]);
@@ -47,66 +57,66 @@ export default function CreatorsPage() {
   const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sportFilter, setSportFilter] = useState('all');
-  const [sortKey, setSortKey] = useState<SortKey>('win_pct');
+  const [sortKey, setSortKey] = useState<SortKey>('recent');
+  const [showCriteria, setShowCriteria] = useState(false);
 
   useEffect(() => {
     async function load() {
-      // Records come from the same server-side aggregation the leaderboard uses;
-      // creator extras are joined client-side from the profiles list.
-      const [lbRes, profilesRes] = await Promise.all([
-        supabase.rpc('get_leaderboard', { p_sport: sportFilter, p_season: null, p_min_picks: 0 }),
-        supabase
-          .from('profiles')
-          .select('user_id, username, avatar_url, is_verified, is_creator_enabled, subscription_price, subscription_bio'),
-      ]);
-      if (lbRes.error) {
+      const { data, error: rpcError } = await supabase.rpc('get_creator_directory');
+      if (rpcError) {
         setLoadError('Could not load creators. Please refresh to try again.');
       }
-      const rows = (lbRes.data as (LeaderboardRow & { unlocks_earned?: number })[]) || [];
-      const profileList = (profilesRes.data as ProfileRow[]) || [];
-      const byUsername = new Map(profileList.map((p) => [p.username, p]));
-      setCreators(
-        rows
-          .map((e) => {
-            const p = byUsername.get(e.username);
-            return {
-              username: e.username,
-              subscription_price: p?.subscription_price ?? 0,
-              subscription_bio: p?.subscription_bio ?? null,
-              avatar_url: p?.avatar_url ?? null,
-              is_verified: p?.is_verified ?? false,
-              wins: e.wins,
-              losses: e.losses,
-              pushes: e.pushes,
-              total: e.total,
-              win_pct: e.win_pct,
-              units: e.units,
-              streak: e.streak,
-              streak_type: e.streak_type,
-              unlocks_earned: e.unlocks_earned ?? 0,
-            };
-          })
-          .filter((c) => c.is_verified || true) // creators and non-creators both sell picks; keep all, mark creators
-      );
+      setCreators((data as unknown as CreatorRow[]) || []);
       setLoading(false);
     }
     load();
-  }, [sportFilter]);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = creators.filter((c) => !q || c.username.toLowerCase().includes(q));
+    const list = creators.filter((c) => {
+      if (sportFilter !== 'all') {
+        const specialties = (c.sports_specialties || []).map((s) => s.toLowerCase());
+        const coversSport = specialties.length === 0 || specialties.includes(sportFilter);
+        if (!coversSport) return false;
+      }
+      if (!q) return true;
+      return (
+        c.username.toLowerCase().includes(q) ||
+        (c.display_name || '').toLowerCase().includes(q) ||
+        (c.subscription_bio || '').toLowerCase().includes(q) ||
+        (c.sports_specialties || []).some((s) => s.toLowerCase().includes(q))
+      );
+    });
+
+    const recent = (c: CreatorRow) => -daysSince(c.last_graded_at);
+    const consistent = (c: CreatorRow) => {
+      // Transparent proxy: graded volume with a recency floor, so creators who
+      // went quiet months ago do not outrank currently active ones.
+      const d = daysSince(c.last_graded_at);
+      const recencyFloor = d <= 7 ? 3 : d <= 14 ? 2 : d <= 30 ? 1 : 0;
+      return c.graded_picks * recencyFloor;
+    };
+
     const sorted = [...list];
     switch (sortKey) {
-      case 'win_pct': sorted.sort((a, b) => b.win_pct - a.win_pct); break;
-      case 'units': sorted.sort((a, b) => b.units - a.units); break;
-      case 'picks': sorted.sort((a, b) => b.total - a.total); break;
-      case 'unlocks': sorted.sort((a, b) => b.unlocks_earned - a.unlocks_earned); break;
+      case 'recent': sorted.sort((a, b) => recent(b) - recent(a)); break;
+      case 'consistent': sorted.sort((a, b) => consistent(b) - consistent(a)); break;
+      case 'win_pct': sorted.sort((a, b) => {
+        const aOk = a.graded_picks >= 5 && a.win_pct !== null;
+        const bOk = b.graded_picks >= 5 && b.win_pct !== null;
+        if (aOk && bOk) return (b.win_pct ?? 0) - (a.win_pct ?? 0);
+        if (aOk) return -1;
+        if (bOk) return 1;
+        return b.graded_picks - a.graded_picks;
+      }); break;
+      case 'picks': sorted.sort((a, b) => b.graded_picks - a.graded_picks); break;
+      case 'unlocks': sorted.sort((a, b) => Number(b.unlocks_earned) - Number(a.unlocks_earned)); break;
       case 'price_low': sorted.sort((a, b) => Number(a.subscription_price) - Number(b.subscription_price)); break;
       case 'price_high': sorted.sort((a, b) => Number(b.subscription_price) - Number(a.subscription_price)); break;
     }
     return sorted;
-  }, [creators, searchQuery, sortKey]);
+  }, [creators, searchQuery, sportFilter, sortKey]);
 
   return (
     <div className="p-6 lg:p-8 max-w-6xl mx-auto">
@@ -121,7 +131,7 @@ export default function CreatorsPage() {
       </div>
 
       {/* Search + filters */}
-      <div className="flex flex-wrap gap-3 mb-6 items-end">
+      <div className="flex flex-wrap gap-3 mb-4 items-end">
         <div className="flex-1 min-w-[200px]">
           <label className="block text-xs font-semibold text-ink-400 mb-1">SEARCH</label>
           <div className="relative">
@@ -130,7 +140,7 @@ export default function CreatorsPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by username..."
+              placeholder="Search name, bio, or sport..."
               className="w-full pl-9 pr-4 py-2 rounded-lg bg-ink-800 border border-ink-700 text-white text-sm placeholder:text-ink-500 focus:border-gold-400 focus:outline-none"
             />
           </div>
@@ -159,7 +169,27 @@ export default function CreatorsPage() {
             ))}
           </select>
         </div>
+        <button
+          onClick={() => setShowCriteria((v) => !v)}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+            showCriteria ? 'bg-gradient-gold text-ink-950' : 'bg-ink-800 border border-ink-700 text-ink-300 hover:text-white'
+          }`}
+        >
+          <Info size={14} /> HOW SORTING WORKS
+        </button>
       </div>
+
+      {showCriteria && (
+        <div className="mb-6 p-4 rounded-xl bg-ink-900/60 border border-ink-700 text-xs text-ink-400 space-y-1.5">
+          <p className="font-bold text-white text-sm mb-1">HOW CREATOR DISCOVERY WORKS</p>
+          <p><span className="text-gold-400 font-semibold">Search</span> matches usernames, display names, promo bios, and listed sports — the same text you see on each card.</p>
+          <p><span className="text-gold-400 font-semibold">Sport filter</span> shows creators who list that sport as a specialty, plus creators who don't list any specialty (they may still cover it).</p>
+          <p><span className="text-gold-400 font-semibold">Recently active</span> sorts by when a creator last had a pick officially graded.</p>
+          <p><span className="text-gold-400 font-semibold">Consistently active</span> sorts by graded pick volume weighted by how recent that activity is. The exact formula is: graded picks × (3 if active this week, 2 if this fortnight, 1 if this month, 0 otherwise).</p>
+          <p><span className="text-gold-400 font-semibold">Best win %</span> requires at least 5 graded picks; creators below that threshold are sorted by volume instead, so tiny samples don't top the list.</p>
+          <p className="text-ink-500">These are the only factors used — there is no hidden ranking, paid placement, or promotion. All records come from officially graded picks. Past results never guarantee future results.</p>
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-3">
@@ -177,77 +207,69 @@ export default function CreatorsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((c) => (
-            <Link
-              key={c.username}
-              to={`/profile/${c.username}`}
-              className="group p-5 rounded-2xl bg-gradient-card border border-ink-700 hover:border-gold-400/40 transition-all duration-300"
-            >
-              <div className="flex items-start gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-gold flex items-center justify-center font-display font-black text-2xl text-ink-950 overflow-hidden flex-shrink-0">
-                  {c.avatar_url ? (
-                    <img src={c.avatar_url} alt={c.username} className="w-full h-full object-cover" />
-                  ) : (
-                    c.username.charAt(0).toUpperCase()
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-display font-bold text-lg text-white group-hover:text-gold-400 transition-colors">
-                      @{c.username}
-                    </span>
-                    {c.streak > 0 && c.streak_type === 'W' && (
-                      <span className="flex items-center gap-1 text-xs font-bold text-success-500">
-                        <Flame size={12} /> {c.streak}W streak
+          {filtered.map((c) => {
+            const lastActiveDays = daysSince(c.last_graded_at);
+            const activityLabel = lastActiveDays <= 1 ? 'Active today'
+              : lastActiveDays <= 7 ? `Last graded pick ${lastActiveDays}d ago`
+              : lastActiveDays <= 30 ? `Last graded pick ${lastActiveDays}d ago`
+              : 'No recent graded picks';
+            return (
+              <Link
+                key={c.username}
+                to={`/profile/${c.username}`}
+                className="group p-5 rounded-2xl bg-gradient-card border border-ink-700 hover:border-gold-400/40 transition-all duration-300"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-gold flex items-center justify-center font-display font-black text-2xl text-ink-950 overflow-hidden flex-shrink-0">
+                    {c.username.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-display font-bold text-lg text-white group-hover:text-gold-400 transition-colors">
+                        @{c.username}
                       </span>
+                      {c.is_verified && <span className="text-[10px] font-bold text-gold-400 uppercase">Verified</span>}
+                      {c.sports_specialties && c.sports_specialties.length > 0 && (
+                        <span className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider">
+                          {c.sports_specialties.map((s) => SPORT_LABELS[s.toLowerCase()] || s).join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                    {c.subscription_bio && (
+                      <p className="text-xs text-ink-400 mt-0.5 line-clamp-1">{c.subscription_bio}</p>
                     )}
+                    <div className="flex items-center gap-4 mt-2 text-sm">
+                      <span className="font-display font-bold text-white">
+                        {formatRecord({ wins: c.wins, losses: c.losses, pushes: c.pushes, total: c.graded_picks, winPercentage: c.win_pct ?? 0 })}
+                      </span>
+                      <span className="text-gold-400 font-semibold">
+                        {c.win_pct !== null ? formatWinPct(c.win_pct) : '—'}
+                      </span>
+                      <span className="flex items-center gap-1 text-ink-400 text-xs">
+                        <Unlock size={12} /> {Number(c.unlocks_earned)} unlocked
+                      </span>
+                    </div>
                   </div>
-                  {c.subscription_bio && (
-                    <p className="text-xs text-ink-400 mt-0.5 line-clamp-1">{c.subscription_bio}</p>
-                  )}
-                  <div className="flex items-center gap-4 mt-2 text-sm">
-                    <span className="font-display font-bold text-white">
-                      {formatRecord({ wins: c.wins, losses: c.losses, pushes: c.pushes, total: c.total, winPercentage: c.win_pct })}
-                    </span>
-                    <span className="text-gold-400 font-semibold">{formatWinPct(c.win_pct)}</span>
-                    <span className="flex items-center gap-1 text-ink-400 text-xs">
-                      <Unlock size={12} /> {c.unlocks_earned} unlocked
-                    </span>
+                  <div className="text-right flex-shrink-0">
+                    <div className="text-[10px] font-semibold text-ink-500 uppercase tracking-wider">Subs from</div>
+                    <div className="font-display font-black text-lg text-gradient-gold">
+                      {formatCurrency(Number(c.subscription_price))}/mo
+                    </div>
+                    <div className="text-[10px] text-ink-500 mt-0.5">{c.graded_picks} graded picks</div>
+                    <div className="flex items-center justify-end gap-1 text-[10px] mt-1">
+                      {lastActiveDays <= 7 ? (
+                        <><Flame size={10} className="text-success-500" /><span className="text-success-500 font-semibold">{activityLabel}</span></>
+                      ) : (
+                        <span className="text-ink-500">{activityLabel}</span>
+                      )}
+                    </div>
                   </div>
                 </div>
-                <div className="text-right flex-shrink-0">
-                  <div className="text-[10px] font-semibold text-ink-500 uppercase tracking-wider">Subs from</div>
-                  <div className="font-display font-black text-lg text-gradient-gold">
-                    {formatCurrency(Number(c.subscription_price))}/mo
-                  </div>
-                  <div className="text-[10px] text-ink-500 mt-0.5">{c.total} graded picks</div>
-                </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>
   );
-}
-
-interface LeaderboardRow {
-  username: string;
-  wins: number;
-  losses: number;
-  pushes: number;
-  total: number;
-  win_pct: number;
-  units: number;
-  streak: number;
-  streak_type: string;
-}
-
-interface ProfileRow {
-  username: string;
-  avatar_url: string | null;
-  is_verified: boolean;
-  is_creator_enabled: boolean;
-  subscription_price: number | string;
-  subscription_bio: string | null;
 }

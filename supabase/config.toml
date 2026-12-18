@@ -18,3 +18,7 @@ entrypoint = "./functions/stripe-webhook/index.ts"
 verify_jwt = true
 entrypoint = "./functions/stripe-connect/index.ts"
 
+[functions.daily-ops]
+verify_jwt = false
+entrypoint = "./functions/daily-ops/index.ts"
+

@@ -20,6 +20,10 @@
     "stripe-webhook": {
       "hasChanged": false,
       "hash": "ec869065591fa940a0fbe82bf28bfdd0722104c2e4afd50b8670b46aac68054d"
+    },
+    "daily-ops": {
+      "hasChanged": false,
+      "hash": "dd036bd1a596a622ad0ac83e158daa697a335897079f9c09cb403373f95c0902"
     }
   }
 }

@@ -7,6 +7,7 @@ import SubscribeModal from '@/components/SubscribeModal';
 import CreatorOnboardingModal from '@/components/CreatorOnboardingModal';
 import CreatorPromoKit from '@/components/CreatorPromoKit';
 import CreatorPerformanceSummary from '@/components/CreatorPerformanceSummary';
+import CreatorPerformanceBreakdown from '@/components/CreatorPerformanceBreakdown';
 import type { CreatorProfile } from '@/types';
 import type { Profile, Pick, PickRecord, Parlay, ParlayLeg, FeedItem } from '@/types';
 import { calculateRecord, formatRecord, formatWinPct, calculateStreak, calculateUnits, calculateVolumeBonus, formatUnits, parlayAsPick, formatCurrency } from '@/lib/utils';
@@ -600,6 +601,7 @@ export default function ProfilePage() {
 
       {/* Promotion Kit (own profile, active creators) */}
       {isOwnProfile && profile.is_creator_enabled && <CreatorPerformanceSummary />}
+      {isOwnProfile && profile.is_creator_enabled && <CreatorPerformanceBreakdown />}
       {isOwnProfile && profile.is_creator_enabled && <CreatorPromoKit />}
 
       {/* Performance Stats */}

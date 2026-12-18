@@ -273,19 +273,19 @@ export default function LeaderboardPage() {
                 <span className="font-display font-black text-base text-gold-400">
                   {formatUnits(entry.score)}
                 </span>
-                <span className="block text-[10px] text-ink-500 font-normal">+{entry.volumeBonus.toFixed(1)} vol bonus</span>
+                <span className="block text-[10px] text-ink-500 font-normal">+{entry.volume_bonus.toFixed(1)} vol bonus</span>
               </div>
               <div className="hidden md:block col-span-1">
                 <span className="text-ink-300">{entry.total}</span>
               </div>
               <div className="hidden md:flex col-span-1 items-center gap-1">
-                {entry.streak > 0 && entry.streakType === 'W' && (
+                {entry.streak > 0 && entry.streak_type === 'W' && (
                   <span className="flex items-center gap-1 text-success-500 font-bold">
                     <Flame size={14} />
                     {entry.streak}W
                   </span>
                 )}
-                {entry.streak > 0 && entry.streakType === 'L' && (
+                {entry.streak > 0 && entry.streak_type === 'L' && (
                   <span className="text-error-500 font-bold">{entry.streak}L</span>
                 )}
                 {entry.streak === 0 && <span className="text-ink-500">—</span>}
