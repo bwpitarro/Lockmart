@@ -22,25 +22,25 @@
 
 ## Decisions, constraints & rationale
 
-- Phased build: Phases 1–12 complete; **stopped, awaiting user approval before Phase 13**.
-- Phase 8 (perf/security): server-side RPCs replace full-table fetches; shared odds fetch with labeled outage fallback; idempotent grading/financial ops; locked client-editable membership columns; server-side weekly reset; revoked leftover anon writes; admin System tab.
-- Phase 10 (ops): admin Ops tab — read-only financial reconciliation (every creator earning must be exactly $0.50, discrepancies flagged never auto-corrected), support workflow with DB-hidden internal notes, retention funnel events, security-events feed; no destructive migrations.
-- Phase 11: creators directory, leaderboard, prop-grading roadmap item (stuck, carried forward); fixed a Phase 11 regression that removed public access to the homepage leaderboard.
-- Phase 12 (growth/recruitment) — completed:
-  - Pre-existing partial foundation found in DB (marketing_campaigns, page_views, growth report function, followed-creator notification trigger) — **extended, not duplicated**; overlapping migration failed cleanly and applied nothing.
-  - Admin Recruitment tab: prospects CRM (admin-only table, zero client grants/policies; six admin-checked functions) with full status pipeline and internal notes never exposed to non-admins; all outreach is manual — no email-sending code.
-  - Admin Campaigns tab (CRUD) and Resources tab (compliance guardrails first, brand asset downloads, pitch/DM/email copy templates, onboarding instructions); budgets are tracking-only.
-  - Attribution wired: page-view tracking (path + visitor hash only, insert column-narrowed), Stripe webhook records first-purchase/subscription marketing events via a service-role read-only lookup; attribution cannot create earnings/credits — ledger reconciliation confirms $0.50/row exactly.
-  - Growth tab now has date-range Growth Report (7/30/90/365d with prior-period comparison); acquisition funnel; visitor metrics honestly labeled as starting this phase.
-  - Creator onboarding enriched with 4-step Getting Started guide, transparent earnings/pricing/grading education; notifications: followed-creator new-pick toggle in Settings, in-app, never reveals locked picks.
-  - Security: campaigns client grants fully revoked (function access only); privilege checks verified; builds green.
-- Testing pattern: regression tests inside rolled-back transactions with role-switch; verified via privileged reads.
+- Phases 1–15 complete and approved. **Phase 16 (platform maturity/scalability/enterprise readiness) in progress — NOT a redesign or rewrite.**
+- Phase 16 spec arrived truncated mid-§7 ("Logging of sensitive…"); §1 audit done and reported; paused awaiting the rest of the document before any major changes.
+- §1 audit findings (no fixes applied yet; user approval required for fix order):
+  1. **Security hole:** write RLS on `sports` (insert/update) and `membership_plans` (insert) allow any signed-in user, not admins only — fix via admin-checked server functions.
+  2. Single admin account, no break-glass recovery.
+  3. Performance debt: 81 RLS policies re-evaluate identity per row (need standard one-line wrap); 24 unindexed foreign keys; 16 unused indexes; 2 tables with duplicate read rules (creator_profiles, unlocked_picks); auth server connection cap 10.
+  4. Housekeeping: 15 internal tables with dead read grants; one function with unset search path; pg_net in public schema; odds edge function is a 1,589-line file (maintainability risk).
+  5. Unverified: Supabase backups/PITR (may need paid plan — never claim working); no uptime monitoring; single points of failure (one odds provider, one Stripe account, one admin).
+  6. Frontend: single 807 KB bundle (202 KB gzip), no code splitting; 3 production-reachable dependency vulnerabilities (fixable via `npm audit fix`, pending approval).
+- Proposed fix order (pending approval): close admin-write hole → mechanical perf fixes (policy wraps, index adds/drops, dedupes) → `npm audit fix` + build verify → bundle code splitting → dead grants cleanup. No financial formula changes; no data deletion.
+- Prior-phase invariants to preserve: server-side idempotent financial ops; $0.50/earning reconciliation exact (discrepancies flagged, never auto-corrected); grading double-grade-proof, server-controlled; odds cached 5 min with labeled stale fallback; campaigns client grants revoked (function access only); manual outreach only; attribution measurement-only; no destructive migrations; historical records (financial/credits/earnings/picks/grading/audit) must never be deleted for performance.
+- Testing pattern: regression tests inside rolled-back transactions with role-switch; load testing must use isolated/staging data, no real payments/payouts; clearly distinguish simulated vs verified capacity.
 
 ## Open questions & assumptions
 
-- **Requires approval (carried forward):** Supabase managed backups/PITR unverified (may need paid plan — never claim backups work); stuck prop-grading roadmap item.
-- **Needs configuration before launch:** Stripe live-mode keys + live webhook, custom domain/SSL, email provider (notifications currently in-app only).
-- **Outside review required:** legal docs (ToS, Privacy, Refunds, Creator Terms) and gambling/compliance counsel per state before public launch; full adversarial security review before real-money scale.
-- Cost figures are illustrative; no paid infrastructure changes without approval.
+- **Blocked:** Phase 16 document truncated mid-§7; need remainder (rest of security section, sections 8+, restrictions, report format) before proceeding beyond §1.
+- Supabase managed backups/PITR unverified (may need paid plan); stuck prop-grading roadmap item carried forward.
+- Needs configuration before launch: Stripe live-mode keys + live webhook, custom domain/SSL, email provider (notifications currently in-app only).
+- Outside review required: legal docs and gambling/compliance counsel per state before launch; full adversarial security review before real-money scale.
+- Cost/usage figures illustrative; no paid infrastructure changes without approval.
 - Attribution depends on signup-time referral; unlinked signups count as organic by design.
-- Do not independently expand public registration/launch activity; do not begin Phase 13 without approval.
+- Do not begin Phase 16 fixes or expand launch activity without user approval.
