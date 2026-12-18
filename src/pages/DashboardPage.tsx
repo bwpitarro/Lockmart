@@ -23,6 +23,7 @@ const cards: DashboardCard[] = [
   { to: '/my-picks', icon: Lock, title: 'My Picks', description: 'Every pick you have submitted. Filter by sport, season, and week to track your record.', accent: 'text-gold-400' },
   { to: '/my-parlays', icon: Layers, title: 'My Parlays', description: 'Combine picks across multiple games into one parlay for bigger payouts.', accent: 'text-gold-400' },
   { to: '/my-unlocked', icon: Unlock, title: 'My Unlocked Picks', description: 'Picks you have unlocked from other LockMart handicappers. Cannot be reshared.', accent: 'text-gold-400' },
+  { to: '/creators', icon: Trophy, title: 'Creators', description: 'Browse every handicapper on LockMart by record, win rate, sport, and subscription price.', accent: 'text-gold-400' },
   { to: '/wallet', icon: Wallet, title: 'Wallet', description: 'View your pick credits, creator earnings, and transaction history. Withdraw earnings anytime.', accent: 'text-gold-400' },
 ];
 
@@ -58,7 +59,7 @@ export default function DashboardPage() {
         supabase.from('transactions').select('amount').eq('user_id', profile.user_id).eq('status', 'available').limit(200),
         supabase.from('parlays').select('*').eq('user_id', profile.user_id).order('submitted_at', { ascending: false }),
         supabase.rpc('get_dashboard_rankings'),
-        supabase.from('unlocked_picks').select('pick_id', { count: 'exact', head: true }).not('pick_id', 'is', null),
+        supabase.from('unlocked_picks').select('pick_id', { count: 'exact', head: true }).eq('user_id', profile.user_id),
       ]);
 
       // Recent picks from creators the member follows (retention surface)
@@ -172,6 +173,28 @@ export default function DashboardPage() {
           accent={totalUnlocks > 0 ? 'text-gold-400' : undefined}
         />
       </div>
+
+      {/* First-unlock nudge: members holding credits who have never unlocked anything */}
+      {!loading && creditsRemaining > 0 && totalUnlocks === 0 && (
+        <Link
+          to="/creators"
+          className="block mb-8 p-5 rounded-2xl bg-gradient-to-r from-gold-400/10 to-transparent border border-gold-400/30 hover:border-gold-400/50 transition-all duration-200 group animate-fade-in"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-gradient-gold flex items-center justify-center flex-shrink-0">
+                <Unlock size={24} className="text-ink-950" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-gold-400 uppercase tracking-wider mb-0.5">You have {creditsRemaining} credit{creditsRemaining === 1 ? '' : 's'} ready</div>
+                <div className="font-display font-black text-xl text-white">Unlock your first pick from a proven handicapper</div>
+                <div className="text-sm text-ink-400 mt-0.5">1 credit = 1 locked pick revealed. Credits never expire.</div>
+              </div>
+            </div>
+            <ChevronRight size={24} className="text-ink-500 group-hover:text-gold-400 group-hover:translate-x-1 transition-all" />
+          </div>
+        </Link>
+      )}
 
       {/* Leaderboard highlight */}
       {topPick && (

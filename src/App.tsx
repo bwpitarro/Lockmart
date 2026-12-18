@@ -15,6 +15,7 @@ import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import GamesPage from '@/pages/GamesPage';
 import GameDetailPage from '@/pages/GameDetailPage';
 import LeaderboardPage from '@/pages/LeaderboardPage';
+import CreatorsPage from '@/pages/CreatorsPage';
 import ProfilePage from '@/pages/ProfilePage';
 import MyPicksPage from '@/pages/MyPicksPage';
 import MyUnlockedPicksPage from '@/pages/MyUnlockedPicksPage';
@@ -195,6 +196,7 @@ function AppRoutes() {
       {/* Protected routes */}
       <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
       <Route path="/leaderboard" element={<ProtectedRoute><LeaderboardPage /></ProtectedRoute>} />
+      <Route path="/creators" element={<ProtectedRoute><CreatorsPage /></ProtectedRoute>} />
       <Route path="/following" element={<ProtectedRoute><FollowingPage /></ProtectedRoute>} />
       <Route path="/games" element={<ProtectedRoute><GamesPage /></ProtectedRoute>} />
       <Route path="/games/:gameId" element={<ProtectedRoute><GameDetailPage /></ProtectedRoute>} />

@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { Lock, Unlock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -113,7 +114,8 @@ export default function MyUnlockedPicksPage() {
         <div className="p-8 rounded-xl bg-ink-800 border border-ink-700 text-center">
           <Unlock size={32} className="text-ink-500 mx-auto mb-3" />
           <p className="text-ink-400">You haven't unlocked any picks yet.</p>
-          <p className="text-ink-500 text-sm mt-1">Browse games and unlock picks from other handicappers.</p>
+          <p className="text-ink-500 text-sm mt-1">Browse creators with real graded records and unlock your first pick.</p>
+          <Link to="/creators" className="inline-block mt-4 px-6 py-2.5 rounded-lg bg-gradient-gold text-ink-950 text-sm font-display font-bold hover:shadow-gold transition-all">BROWSE CREATORS</Link>
         </div>
       ) : (
         <div className="space-y-2">

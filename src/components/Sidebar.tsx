@@ -35,6 +35,7 @@ export default function Sidebar() {
 
   const links = [
     { to: '/dashboard', icon: '🏠', label: 'DASHBOARD' },
+    { to: '/creators', icon: '🧠', label: 'CREATORS' },
     { to: '/leaderboard', icon: '🏆', label: 'LEADERBOARD' },
     { to: '/following', icon: '👥', label: 'FOLLOWING' },
     { to: '/games', icon: '🏈', label: 'GAMES' },
