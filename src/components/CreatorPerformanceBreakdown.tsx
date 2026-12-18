@@ -25,13 +25,16 @@ function sampleNote(n: number): string {
   return 'Very small sample — not meaningful yet';
 }
 
+type PerfRow = SportRow & MarketRow;
+
 function RecordTable({ title, rows }: { title: string; rows: SportRow[] | MarketRow[] }) {
   if (!rows.length) return null;
+  const perfRows = rows as PerfRow[];
   return (
     <div>
       <h4 className="text-xs font-bold text-ink-400 uppercase mb-2">{title}</h4>
       <div className="space-y-1.5">
-        {rows.map((r) => (
+        {perfRows.map((r) => (
           <div key={r.sport || r.market} className="flex items-center justify-between px-3 py-2 rounded-lg bg-ink-800/50">
             <span className="text-sm text-white font-semibold capitalize">{(r.sport || r.market || '—').replaceAll('_', ' ')}</span>
             <div className="flex items-center gap-3 text-xs">

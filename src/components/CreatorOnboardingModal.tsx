@@ -14,7 +14,7 @@ const SPORT_OPTIONS = [
 
 interface Props {
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (cp: CreatorProfile) => void;
 }
 
 export default function CreatorOnboardingModal({ onClose, onSaved }: Props) {

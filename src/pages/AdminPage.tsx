@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity, LifeBuoy, Gauge, Megaphone, Brain } from 'lucide-react';
+import { Users, TrendingUp, DollarSign, Share2, Flag, BarChart3, Wallet, Loader2, AlertCircle, Trophy, RotateCcw, Check, ShieldCheck, History, Landmark, XCircle, Ban, ShieldAlert, MapPin, Target, Activity, LifeBuoy, Gauge, Megaphone, Brain, LineChart } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Profile, Pick, CreatorFund, PickCopyFlag, StateEligibility, StateAuditLog, UserMembership, Game, PlayerStat, RefundReviewCase } from '@/types';
@@ -11,9 +11,10 @@ import AdminSupportQueue from '@/components/AdminSupportQueue';
 import AdminOpsDashboard from '@/components/AdminOpsDashboard';
 import AdminMarketingHub from '@/components/AdminMarketingHub';
 import AdminIntelligence from '@/components/admin/AdminIntelligence';
+import AdminExecutive from '@/components/admin/AdminExecutive';
 import type { GrowthMetrics } from '@/types';
 
-type AdminTab = 'overview' | 'intelligence' | 'system' | 'ops' | 'support' | 'marketing' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
+type AdminTab = 'overview' | 'executive' | 'intelligence' | 'system' | 'ops' | 'support' | 'marketing' | 'growth' | 'users' | 'picks' | 'grading' | 'creator-fund' | 'financials' | 'payouts' | 'refunds' | 'sharing' | 'compliance' | 'copy-flags' | 'player-stats';
 
 interface GradingHistoryRow {
   old_result: string | null;
@@ -295,23 +296,20 @@ export default function AdminPage() {
     setCopyFlags((data as PickCopyFlag[]) || []);
   }
 
-  function loadCompliance() {
+  async function loadCompliance() {
     if (complianceLoading) return;
     setComplianceLoading(true);
-    supabase
-      .rpc('get_admin_compliance_overview')
-      .then(({ data, error }) => {
-        if (error) {
-          setComplianceError('Could not load compliance data. Please refresh.');
-        } else if (data) {
-          setCompliance(data as unknown as ComplianceOverview);
-          setComplianceError('');
-        }
-      })
-      .finally(() => setComplianceLoading(false));
+    const res = await supabase.rpc('get_admin_compliance_overview');
+    if (res.error) {
+      setComplianceError('Could not load compliance data. Please refresh.');
+    } else if (res.data) {
+      setCompliance(res.data as unknown as ComplianceOverview);
+      setComplianceError('');
+    }
+    setComplianceLoading(false);
   }
 
-  async function runComplianceAction(fn: () => Promise<{ error: { message: string } | null }>, successMsg: string) {
+  async function runComplianceAction(fn: () => PromiseLike<{ error: { message: string } | null }>, successMsg: string) {
     setComplianceBusy(true);
     setComplianceError('');
     setComplianceMsg(null);
@@ -339,6 +337,7 @@ export default function AdminPage() {
 
   const tabs: { key: AdminTab; label: string; icon: typeof Users }[] = [
     { key: 'overview', label: 'Overview', icon: BarChart3 },
+    { key: 'executive', label: 'Executive', icon: LineChart },
     { key: 'intelligence', label: 'Intelligence', icon: Brain },
     { key: 'system', label: 'System', icon: Activity },
     { key: 'support', label: 'Support', icon: LifeBuoy },
@@ -423,6 +422,9 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* EXECUTIVE (Phase 14) */}
+      {tab === 'executive' && <AdminExecutive />}
 
       {/* INTELLIGENCE (Phase 13) */}
       {tab === 'intelligence' && <AdminIntelligence />}
@@ -897,11 +899,12 @@ export default function AdminPage() {
                     setPayoutLoading(false);
                     return;
                   }
-                  const { data: unlockData } = await supabase
+                  const rawUnlockData = await supabase
                     .from('unlocked_picks')
                     .select('pick_id, user_id, picks!inner(user_id)')
                     .not('pick_id', 'is', null);
-                  const rawUnlocks = (unlockData as Array<{ pick_id: string; user_id: string; picks: { user_id: string } }>) || [];
+                  const unlockData = rawUnlockData.data as unknown as Array<{ pick_id: string; user_id: string; picks: { user_id: string } }> | null;
+                  const rawUnlocks = unlockData || [];
                   const eligible = rawUnlocks.filter((u) => u.user_id !== u.picks?.user_id);
                   if (eligible.length === 0) {
                     setPayoutPreview([]);

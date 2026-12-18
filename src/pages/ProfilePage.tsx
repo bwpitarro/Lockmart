@@ -813,21 +813,22 @@ export default function ProfilePage() {
       {showOnboarding && (
         <CreatorOnboardingModal
           onClose={() => setShowOnboarding(false)}
-          onSaved={async (cp: CreatorProfile) => {
+          onSaved={(cp: CreatorProfile) => {
             setCreatorProfileData(cp);
             setShowOnboarding(false);
             if (profile && !profile.is_creator_enabled) {
-              const { error: enableError } = await supabase
+              supabase
                 .from('profiles')
                 .update({ is_creator_enabled: true })
-                .eq('user_id', myProfile?.user_id || '');
-              if (!enableError) {
-                setProfile({ ...profile, is_creator_enabled: true });
-                await refreshProfile();
-                setEditPrice(String(profile.subscription_price));
-                setEditBio(profile.subscription_bio || '');
-                setEditingCreator(true);
-              }
+                .eq('user_id', myProfile?.user_id || '')
+                .then(({ error: enableError }) => {
+                  if (!enableError && profile) {
+                    setProfile({ ...profile, is_creator_enabled: true });
+                    setEditPrice(String(profile.subscription_price));
+                    setEditBio(profile.subscription_bio || '');
+                    setEditingCreator(true);
+                  }
+                });
             } else {
               setEditingCreator(true);
             }

@@ -204,7 +204,7 @@ export default function GameDetailPage() {
           .from('unlocked_picks')
           .select(`pick_id, picks!inner(*)`)
           .eq('user_id', session.user.id);
-        const unlockedPicks = ((myUnlocks as { picks: Pick }[]) || [])
+        const unlockedPicks = ((myUnlocks as unknown as { picks: Pick }[]) || [])
           .map((u) => u.picks)
           .filter((p) => p.game_id === gameIdForPicks || p.event_id === gameData.event_id);
         setUnlockedGamePicks(unlockedPicks);
