@@ -106,6 +106,28 @@ export default function CreatorOnboardingModal({ onClose, onSaved }: Props) {
                 </div>
               </div>
 
+              {/* First-week playbook (Phase 12 §3) */}
+              <div className="mb-6 p-4 rounded-xl bg-ink-800/60 border border-ink-700 space-y-2.5">
+                <h3 className="text-xs font-bold text-gold-400 uppercase tracking-wider mb-1">Your first week, step by step</h3>
+                {[
+                  'Set your monthly subscription price — you keep 80% after Stripe fees. You can change it anytime from your profile.',
+                  'Open any upcoming game and lock your first pick. Choose spread, moneyline, total, or a player prop, and set a confidence unit (1\u20135).',
+                  'Your pick stays locked \u2014 fans see only the game and market, never your selection, until they unlock it with a credit. You earn $0.50 per unlock.',
+                  'Picks are graded automatically from verified final scores. Wins, losses, and pushes build your public record; pending picks never count as wins.',
+                  'Grab your share link and captions from the Promotion Kit on your profile, and post them to your audience.',
+                  'Track unlocks, subscribers, and engagement in the Creator Performance panel on your profile and the earnings breakdown in your Wallet.',
+                ].map((step, i) => (
+                  <div key={i} className="flex items-start gap-2.5">
+                    <span className="flex-shrink-0 w-5 h-5 rounded-full bg-gradient-gold text-ink-950 text-[10px] font-display font-black flex items-center justify-center mt-0.5">{i + 1}</span>
+                    <p className="text-xs text-ink-300 leading-relaxed">{step}</p>
+                  </div>
+                ))}
+                <p className="text-[11px] text-ink-500 pt-1 border-t border-ink-700">
+                  No mandatory fees and no paid creator tiers. Compensation is always $0.50 per successful pick
+                  unlock plus 80% of net subscription revenue \u2014 never a guaranteed income.
+                </p>
+              </div>
+
               {error && (
                 <div className="mb-4 p-3 rounded-lg bg-error-500/10 border border-error-500/20">
                   <p className="text-sm text-error-500">{error}</p>

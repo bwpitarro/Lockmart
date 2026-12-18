@@ -8,6 +8,7 @@ import { ParlayProvider } from '@/contexts/ParlayContext';
 import AppLayout from '@/components/AppLayout';
 import PublicLayout from '@/components/PublicLayout';
 import ParlayBuilder from '@/components/ParlayBuilder';
+import PageViewTracker from '@/components/PageViewTracker';
 import HomePage from '@/pages/HomePage';
 import SignUpPage from '@/pages/SignUpPage';
 import SignInPage from '@/pages/SignInPage';
@@ -113,6 +114,7 @@ function SettingsPage() {
                   ['notify_earnings', 'New earnings'],
                   ['notify_weekly_summary', 'Weekly performance summary'],
                   ['notify_milestones', 'Milestones'],
+                  ['notify_followed_picks', 'New picks from creators you follow'],
                 ] as [keyof NotificationPreferences, string][]).map(([key, label]) => (
                   <label key={key} className="flex items-center justify-between cursor-pointer group">
                     <span className="text-sm text-ink-300 group-hover:text-white transition-colors">{label}</span>
@@ -223,6 +225,7 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <ParlayProvider>
+          <PageViewTracker />
           <AppRoutes />
           <ParlayBuilder />
         </ParlayProvider>

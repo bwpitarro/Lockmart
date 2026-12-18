@@ -405,6 +405,7 @@ export interface NotificationPreferences {
   notify_earnings: boolean;
   notify_weekly_summary: boolean;
   notify_milestones: boolean;
+  notify_followed_picks: boolean;
   updated_at: string;
 }
 
